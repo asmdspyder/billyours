@@ -38,25 +38,14 @@ export default async function ItemsPage(props: ItemsPageProps) {
   const offset = (page - 1) * pageSize;
   const searchPattern = `%${search}%`;
 
-  const [categoriesResult, countResult, allCountResult, categoryCountsResult, itemsResult] = await Promise.all([
+  const [countsResult, categoryCountsResult, itemsResult] = await Promise.all([
     sql`
-      SELECT DISTINCT category
-      FROM items
-      WHERE account_id = ${accountId}
-        AND archived_at IS NULL
-        AND category IS NOT NULL
-      ORDER BY category ASC;
-    `,
-    sql`
-      SELECT COUNT(*)::int as total
-      FROM items
-      WHERE account_id = ${accountId}
-        AND archived_at IS NULL
-        AND (${search === ""} OR name ILIKE ${searchPattern} OR category ILIKE ${searchPattern} OR hsn_sac_code ILIKE ${searchPattern})
-        AND (${selectedCategory === ""} OR BTRIM(category) ILIKE BTRIM(${selectedCategory}));
-    `,
-    sql`
-      SELECT COUNT(*)::int as total
+      SELECT
+        COUNT(*) FILTER (
+          WHERE (${search === ""} OR name ILIKE ${searchPattern} OR category ILIKE ${searchPattern} OR hsn_sac_code ILIKE ${searchPattern})
+            AND (${selectedCategory === ""} OR BTRIM(category) ILIKE BTRIM(${selectedCategory}))
+        )::int AS total,
+        COUNT(*)::int AS all_total
       FROM items
       WHERE account_id = ${accountId}
         AND archived_at IS NULL;
@@ -96,10 +85,10 @@ export default async function ItemsPage(props: ItemsPageProps) {
     `,
   ]);
 
-  const totalCount = countResult[0]?.total || 0;
+  const totalCount = countsResult[0]?.total || 0;
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
-  const allCount = allCountResult[0]?.total || 0;
-  const categories = categoriesResult.map((r: any) => r.category?.trim()).filter(Boolean) as string[];
+  const allCount = countsResult[0]?.all_total || 0;
+  const categories = categoryCountsResult.map((r: any) => r.category?.trim()).filter(Boolean) as string[];
   const categoryCounts: Record<string, number> = {};
   categoryCountsResult.forEach((row: any) => {
     const category = row.category?.trim();

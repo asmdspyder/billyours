@@ -36,17 +36,6 @@ export default async function CustomersPage(props: CustomersPageProps) {
   const offset = (page - 1) * pageSize;
   const searchPattern = `%${search}%`;
 
-  // Total count for proper server-side pagination
-  const countResult = await sql`
-    SELECT COUNT(*)::int as total
-    FROM customers
-    WHERE account_id = ${accountId}
-      AND archived_at IS NULL
-      AND (${search === ""} OR name ILIKE ${searchPattern} OR phone ILIKE ${searchPattern} OR normalized_phone ILIKE ${searchPattern});
-  `;
-  const totalCount = countResult[0]?.total || 0;
-  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
-
   // High-performance bounded query with LATERAL aggregation and proper pagination
   const customers = await sql`
     SELECT
@@ -57,11 +46,26 @@ export default async function CustomersPage(props: CustomersPageProps) {
       c.email,
       c.notes,
       c.created_at,
+      c.filtered_total_count,
       COALESCE(stats.total_bills, 0)::int as total_bills,
       COALESCE(stats.total_spent, 0)::numeric as total_spent,
       stats.last_bill_at
     FROM (
-      SELECT id, name, phone, normalized_phone, email, notes, created_at
+      SELECT
+        id,
+        name,
+        phone,
+        normalized_phone,
+        email,
+        notes,
+        created_at,
+        (
+          SELECT COUNT(*)::int
+          FROM customers counted
+          WHERE counted.account_id = ${accountId}
+            AND counted.archived_at IS NULL
+            AND (${search === ""} OR counted.name ILIKE ${searchPattern} OR counted.phone ILIKE ${searchPattern} OR counted.normalized_phone ILIKE ${searchPattern})
+        ) AS filtered_total_count
       FROM customers
       WHERE account_id = ${accountId}
         AND archived_at IS NULL
@@ -82,6 +86,19 @@ export default async function CustomersPage(props: CustomersPageProps) {
     ) stats ON true
     ORDER BY total_spent DESC, c.name ASC;
   `;
+
+  let totalCount = Number(customers[0]?.filtered_total_count) || 0;
+  if (customers.length === 0 && page > 1) {
+    const countResult = await sql`
+      SELECT COUNT(*)::int as total
+      FROM customers
+      WHERE account_id = ${accountId}
+        AND archived_at IS NULL
+        AND (${search === ""} OR name ILIKE ${searchPattern} OR phone ILIKE ${searchPattern} OR normalized_phone ILIKE ${searchPattern});
+    `;
+    totalCount = Number(countResult[0]?.total) || 0;
+  }
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
   return (
     <div className="app-container app-scroll space-y-4">
