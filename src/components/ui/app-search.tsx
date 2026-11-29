@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { LoaderCircle, Search, X } from "lucide-react";
+import { Search, X } from "lucide-react";
+import { AppLoader } from "@/components/ui/app-loader";
 
 interface AppSearchProps {
   value: string;
@@ -81,7 +82,7 @@ export function AppSearch({
           className="absolute right-1 top-1/2 flex h-8 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 transition hover:bg-blue-50 hover:text-blue-700"
         >
           {isSearching ? (
-            <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+            <AppLoader size="sm" tone="current" decorative />
           ) : (
             <Search className="h-4 w-4" />
           )}

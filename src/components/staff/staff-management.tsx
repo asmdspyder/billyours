@@ -163,7 +163,7 @@ export function StaffManagement({ initialStaff }: StaffManagementProps) {
   const totalBillsCreated = staffList.reduce((acc, s) => acc + s.totalBills, 0);
 
   return (
-    <div className="no-scrollbar mx-auto h-full min-h-0 w-full max-w-[1360px] space-y-4 overflow-y-auto overscroll-contain px-3 py-4 pb-8 sm:px-5 md:px-6 lg:px-8 xl:px-10">
+    <div className="app-container app-scroll space-y-4">
       <AppFeedbackDialog message={feedbackMessage} onClose={() => setFeedbackMessage(null)} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -409,8 +409,9 @@ export function StaffManagement({ initialStaff }: StaffManagementProps) {
                 <button
                   type="submit"
                   disabled={isPending}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs shadow-md shadow-blue-500/20 transition-all cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs shadow-md shadow-blue-500/20 transition-all cursor-pointer disabled:opacity-50"
                 >
+                  {isPending && <AppLoader size="xs" tone="current" decorative />}
                   {isPending ? "Saving..." : editingStaff ? "Update Staff" : "Add Staff"}
                 </button>
               </div>
@@ -443,9 +444,9 @@ export function StaffManagement({ initialStaff }: StaffManagementProps) {
             </div>
 
             {loadingBills ? (
-              <div className="py-12 text-center text-slate-400 text-xs">
-                <AppLoader size="lg" className="mb-[0.5rem] justify-center" />
-                Loading associated bills...
+              <div role="status" className="flex flex-col items-center gap-2 py-12 text-xs text-slate-400">
+                <AppLoader size="lg" decorative />
+                <span>Loading associated bills...</span>
               </div>
             ) : activeStaffBills.bills.length === 0 ? (
               <div className="py-10 text-center space-y-2">

@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { ShieldCheck, AlertCircle, Sparkles, ArrowLeft } from "lucide-react";
 import { adminLoginAction } from "@/actions/auth-actions";
+import { AppLoader } from "@/components/ui/app-loader";
 
 export function AdminLoginForm() {
   const [email, setEmail] = useState("");
@@ -100,9 +101,13 @@ export function AdminLoginForm() {
         <button
           type="submit"
           disabled={isPending}
-          className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl shadow-sm transition-all"
+          className="flex w-full items-center justify-center gap-2 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl shadow-sm transition-all"
         >
-          {isPending ? "Authenticating..." : "Sign In to Admin Panel"}
+          {isPending ? (
+            <AppLoader size="sm" tone="current" label="Authenticating..." />
+          ) : (
+            "Sign In to Admin Panel"
+          )}
         </button>
       </form>
 

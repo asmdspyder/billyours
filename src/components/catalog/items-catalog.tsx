@@ -558,8 +558,9 @@ function ItemForm({
         <button
           type="submit"
           disabled={isPending}
-          className="flex-1 py-2.5 text-sm font-bold bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
+          className="flex flex-1 items-center justify-center gap-2 py-2.5 text-sm font-bold bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
         >
+          {isPending && <AppLoader size="xs" tone="current" decorative />}
           {isPending ? "Saving..." : mode === "add" ? "Save Item" : "Update Item"}
         </button>
       </div>
@@ -696,7 +697,7 @@ export function ItemsCatalog({ initialItems, serverCategories, business, paginat
   );
 
   return (
-    <div className="mx-auto w-full max-w-[1360px] space-y-5 p-4 sm:p-5 md:px-6 md:py-6 lg:px-8 xl:px-10">
+    <div className="space-y-5">
       <AppFeedbackDialog message={feedbackMessage} onClose={() => setFeedbackMessage(null)} />
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -757,9 +758,8 @@ export function ItemsCatalog({ initialItems, serverCategories, business, paginat
       <div className="relative overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         {categoryLoading && (
           <div className="absolute inset-0 z-20 flex min-h-52 items-center justify-center bg-white/80 backdrop-blur-[2px]">
-            <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-semibold text-slate-600 shadow-lg">
-              <AppLoader size="sm" />
-              Loading items...
+            <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-semibold text-slate-600 shadow-lg">
+              <AppLoader size="sm" label="Loading items..." />
             </div>
           </div>
         )}

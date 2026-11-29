@@ -65,7 +65,7 @@ export default async function CustomerDetailPage(props: CustomerDetailPageProps)
   const averageBill = completedCount > 0 ? (totalSpent / completedCount).toFixed(2) : "0.00";
 
   return (
-    <div className="overflow-y-auto h-full p-4 md:p-6 max-w-5xl mx-auto space-y-6 pb-10">
+    <div className="app-container app-scroll space-y-6">
       {/* Back button */}
       <div>
         <Link

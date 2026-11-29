@@ -8,6 +8,7 @@ import { createCustomerAction } from "@/actions/customer-actions";
 import { DataTable } from "@/components/ui/data-table";
 import { AppModal } from "@/components/ui/app-modal";
 import { AppSearch } from "@/components/ui/app-search";
+import { AppLoader } from "@/components/ui/app-loader";
 
 interface CustomerSummary {
   id: string;
@@ -365,8 +366,9 @@ export function CustomersList({
                 <button
                   type="submit"
                   disabled={isPending}
-                  className="px-4 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg shadow-xs"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg shadow-xs"
                 >
+                  {isPending && <AppLoader size="xs" tone="current" decorative />}
                   {isPending ? "Saving..." : "Save Customer"}
                 </button>
               </div>

@@ -4,6 +4,8 @@ import { AdminBanner } from "@/components/admin/admin-banner";
 import { TrialBanner } from "@/components/nav/trial-banner";
 import { SubscriptionExpiredScreen } from "@/components/subscription/subscription-expired-screen";
 import { AppTypography } from "@/components/app-typography";
+import { NavigationOverlay } from "@/components/nav/navigation-overlay";
+import { Suspense } from "react";
 
 export default async function AppLayout({
   children,
@@ -48,8 +50,12 @@ export default async function AppLayout({
         />
 
         {/* Main content area — full width on tablet/laptop/desktop, pb-14 on mobile above fixed nav */}
-        <main className="app-content flex-1 pb-14 md:pb-0 min-h-0 flex flex-col overflow-hidden">
+        <main className="app-content relative flex-1 pb-14 md:pb-0 min-h-0 flex flex-col overflow-hidden">
           {children}
+          {/* The only page-transition indicator: blurs this area until the next page renders. */}
+          <Suspense fallback={null}>
+            <NavigationOverlay />
+          </Suspense>
         </main>
       </div>
     </AppTypography>

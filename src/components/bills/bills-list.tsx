@@ -667,7 +667,7 @@ export function BillsList({
                         className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200/70 bg-red-50 px-2.5 py-2 text-xs font-semibold text-red-600 transition-colors hover:bg-red-100 disabled:opacity-50"
                         title="Delete / cancel bill"
                       >
-                        {deletingId === b.id ? <AppLoader size="sm" /> : <Trash2 className="h-3.5 w-3.5" />}
+                        {deletingId === b.id ? <AppLoader size="xs" tone="current" decorative /> : <Trash2 className="h-3.5 w-3.5" />}
                         Cancel bill
                       </button>
                     )}
@@ -746,7 +746,7 @@ export function BillsList({
                           }}
                           className="inline-flex items-center justify-center gap-1 rounded-lg border border-red-200/70 bg-red-50 px-2 py-1.5 text-[11px] font-semibold text-red-600 transition-colors hover:bg-red-100 disabled:opacity-50"
                         >
-                          {deletingId === b.id ? <AppLoader size="sm" /> : <Trash2 className="h-3.5 w-3.5" />}
+                          {deletingId === b.id ? <AppLoader size="xs" tone="current" decorative /> : <Trash2 className="h-3.5 w-3.5" />}
                           Cancel
                         </button>
                       )}

@@ -97,9 +97,7 @@ export function LoginForm() {
           className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl shadow-md shadow-blue-500/20 transition-all flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
         >
           {isPending ? (
-            <>
-              <AppLoader size="sm" inverse label="Signing in..." />
-            </>
+            <AppLoader size="sm" tone="current" label="Signing in..." />
           ) : (
             "Sign in to BillYours"
           )}

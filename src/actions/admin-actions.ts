@@ -195,6 +195,8 @@ export async function startImpersonationAction(targetAccountId: string): Promise
     adminSession.session.id
   );
 
+  // The session now points at a different account: drop every cached page.
+  revalidatePath("/", "layout");
   redirect("/app/billing");
 }
 
@@ -224,5 +226,7 @@ export async function stopImpersonationAction(): Promise<void> {
     );
   }
 
+  // The session no longer points at the impersonated account: drop every cached page.
+  revalidatePath("/", "layout");
   redirect(targetAccountId ? `/admin/accounts/${targetAccountId}` : "/admin/accounts");
 }

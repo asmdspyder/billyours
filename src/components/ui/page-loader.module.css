@@ -1,0 +1,267 @@
+/*
+ * Receipt-printer loader. Every animation moves only `transform` and `opacity`,
+ * so it runs on the compositor and stays smooth while the next page renders.
+ * One 2.6s timeline drives the paper and the stamp, so they never drift apart.
+ */
+
+.root[data-paused] * {
+  animation-play-state: paused;
+}
+
+.stage {
+  position: relative;
+  width: 6rem;
+  height: 6rem;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 50% 35%, #eff6ff 0%, #dbeafe 100%);
+  overflow: hidden;
+}
+
+/* Printer body with a status light */
+.printer {
+  position: absolute;
+  top: 1.375rem;
+  left: 50%;
+  z-index: 2;
+  width: 3.75rem;
+  height: 0.75rem;
+  margin-left: -1.875rem;
+  border-radius: 0.375rem;
+  background: linear-gradient(180deg, #334155 0%, #1e293b 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 2px 4px rgba(15, 23, 42, 0.25);
+  animation: printer-hum 2.6s linear infinite;
+}
+
+.light {
+  position: absolute;
+  top: 50%;
+  right: 0.375rem;
+  width: 0.25rem;
+  height: 0.25rem;
+  margin-top: -0.125rem;
+  border-radius: 9999px;
+  background: #4ade80;
+  animation: light-blink 0.9s ease-in-out infinite;
+}
+
+/* Window below the slot: the paper is hidden until it slides out of it */
+.slot {
+  position: absolute;
+  top: 1.75rem;
+  left: 50%;
+  z-index: 1;
+  width: 2.875rem;
+  height: 3.5rem;
+  margin-left: -1.4375rem;
+  overflow: hidden;
+}
+
+.paper {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1875rem;
+  width: 100%;
+  height: 3.375rem;
+  padding: 0.4375rem 0.3125rem 0;
+  border: 1px solid #e2e8f0;
+  border-top: 0;
+  background: #ffffff;
+  /* Torn (zig-zag) bottom edge */
+  clip-path: polygon(
+    0 0, 100% 0, 100% calc(100% - 4px),
+    91.66% 100%, 83.33% calc(100% - 4px), 75% 100%, 66.66% calc(100% - 4px),
+    58.33% 100%, 50% calc(100% - 4px), 41.66% 100%, 33.33% calc(100% - 4px),
+    25% 100%, 16.66% calc(100% - 4px), 8.33% 100%, 0 calc(100% - 4px)
+  );
+  transform: translateY(-100%);
+  animation: print 2.6s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+
+.header {
+  width: 55%;
+  height: 0.1875rem;
+  margin: 0 auto 0.125rem;
+  border-radius: 9999px;
+  background: #3b82f6;
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+}
+
+.lineLong,
+.lineShort {
+  height: 0.15625rem;
+  border-radius: 9999px;
+  background: #cbd5e1;
+}
+
+.lineLong {
+  width: 55%;
+}
+
+.lineShort {
+  width: 22%;
+}
+
+.divider {
+  border-top: 1px dashed #cbd5e1;
+}
+
+.total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.totalLabel {
+  width: 38%;
+  height: 0.1875rem;
+  border-radius: 9999px;
+  background: #475569;
+}
+
+/* "Paid" stamp that pops onto the total once the receipt is out */
+.stamp {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 0.6875rem;
+  height: 0.6875rem;
+  border-radius: 9999px;
+  background: #10b981;
+  color: #ffffff;
+  transform: scale(0);
+  animation: stamp 2.6s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+}
+
+.stamp svg {
+  width: 0.4375rem;
+  height: 0.4375rem;
+}
+
+/* "Loading" dots that ripple after the label */
+.dots {
+  display: inline-flex;
+  gap: 0.125rem;
+  margin-left: 0.125rem;
+}
+
+.dots span {
+  width: 0.25rem;
+  height: 0.25rem;
+  border-radius: 9999px;
+  background: currentColor;
+  animation: dot-wave 1.4s ease-in-out infinite;
+}
+
+.dots span:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.dots span:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+/* Paper: wait, print out, hold, slide away (hidden), reset behind the slot */
+@keyframes print {
+  0%,
+  8% {
+    transform: translateY(-100%);
+    opacity: 1;
+  }
+  48%,
+  80% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  94% {
+    transform: translateY(12%);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+}
+
+@keyframes stamp {
+  0%,
+  50% {
+    transform: scale(0);
+    opacity: 0;
+  }
+  60%,
+  80% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  92%,
+  100% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+}
+
+/* A faint vibration while the paper is feeding out */
+@keyframes printer-hum {
+  0%,
+  8%,
+  48%,
+  100% {
+    transform: translateY(0);
+  }
+  14%,
+  26%,
+  38% {
+    transform: translateY(0.5px);
+  }
+  20%,
+  32%,
+  44% {
+    transform: translateY(-0.5px);
+  }
+}
+
+@keyframes light-blink {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes dot-wave {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.3;
+  }
+  30% {
+    transform: translateY(-0.1875rem);
+    opacity: 1;
+  }
+}
+
+/* Reduced motion: a still, fully printed and stamped receipt */
+@media (prefers-reduced-motion: reduce) {
+  .printer,
+  .light,
+  .paper,
+  .stamp,
+  .dots span {
+    animation: none;
+  }
+
+  .paper {
+    transform: none;
+  }
+
+  .stamp {
+    transform: none;
+  }
+}

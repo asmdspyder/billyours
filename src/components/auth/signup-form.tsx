@@ -155,9 +155,7 @@ export function SignupForm() {
           className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl shadow-md shadow-blue-500/20 transition-all flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
         >
           {isPending ? (
-            <>
-              <AppLoader size="sm" inverse label="Setting up your shop..." />
-            </>
+            <AppLoader size="sm" tone="current" label="Setting up your shop..." />
           ) : (
             "Create Account & Start 10-Day Free Trial"
           )}

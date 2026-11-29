@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Store, AlertCircle } from "lucide-react";
 import { adminCreateAccountAction } from "@/actions/admin-actions";
+import { AppLoader } from "@/components/ui/app-loader";
 
 export default function AdminNewAccountPage() {
   const router = useRouter();
@@ -135,8 +136,9 @@ export default function AdminNewAccountPage() {
             <button
               type="submit"
               disabled={isPending}
-              className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg shadow-sm cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg shadow-sm cursor-pointer"
             >
+              {isPending && <AppLoader size="xs" tone="current" decorative />}
               {isPending ? "Creating..." : "Create Account"}
             </button>
           </div>

@@ -3,6 +3,7 @@
 import { useTransition } from "react";
 import { Phone, MessageSquare, AlertOctagon, LogOut, ShieldAlert, Store, Clock } from "lucide-react";
 import { logoutAction } from "@/actions/auth-actions";
+import { AppLoader } from "@/components/ui/app-loader";
 
 interface SubscriptionExpiredScreenProps {
   businessName: string;
@@ -118,7 +119,7 @@ export function SubscriptionExpiredScreen({
           disabled={isPending}
           className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-slate-900 transition-colors cursor-pointer py-1"
         >
-          <LogOut className="w-3.5 h-3.5" />
+          {isPending ? <AppLoader size="xs" tone="current" decorative /> : <LogOut className="w-3.5 h-3.5" />}
           <span>{isPending ? "Signing out..." : "Sign out from this account"}</span>
         </button>
       </div>

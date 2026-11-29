@@ -530,7 +530,7 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
       </div>
 
       {/* Item Grid (scrollable) */}
-      <div className="flex-1 overflow-y-auto p-[1rem] md:p-[1.25rem] thin-scroll bg-[#fbfaf7]">
+      <div className="app-scroll flex-1 p-[1rem] md:p-[1.25rem] bg-[#fbfaf7]">
         {filteredItems.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center py-12">
             <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center mb-2">
@@ -683,7 +683,7 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
                 role="status"
                 aria-label="Searching for customer"
               >
-                <span className="block h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-100 border-t-blue-600" />
+                <AppLoader size="xs" decorative className="flex" />
               </span>
             )}
             {!isSearchingCustomer && existingCustomerFound && (
@@ -716,7 +716,7 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
       )}
 
       {/* 3. Items in Bill (Scrollable Area) */}
-      <div className="flex-1 min-h-[6rem] overflow-y-auto px-[0.75rem] py-[0.625rem] md:px-[1rem] md:py-[0.75rem] space-y-[0.625rem] thin-scroll bg-[#efeee8]">
+      <div className="app-scroll flex-1 min-h-[6rem] px-[0.75rem] py-[0.625rem] md:px-[1rem] md:py-[0.75rem] space-y-[0.625rem] bg-[#efeee8]">
         {cart.length === 0 ? (
           <div className="mx-auto flex h-full max-h-[16rem] w-full flex-col items-center justify-center rounded-[1rem] border border-dashed border-[#ddd9ce] bg-white/55 px-[1rem] text-center">
             <div className="mb-[0.75rem] w-[3rem] h-[3rem] rounded-[0.875rem] bg-[#edf3ff] flex items-center justify-center text-[#2563eb] shadow-[0_0.5rem_1.25rem_rgba(37,99,235,0.08)]">
@@ -974,7 +974,7 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
           >
             {isPending ? (
               <>
-                <AppLoader size="sm" inverse />
+                <AppLoader size="xs" tone="current" decorative />
                 <span>Completing...</span>
               </>
             ) : (
@@ -992,7 +992,7 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
   return (
     <div className="relative h-full min-h-0">
       {/* ─── Tablet & Desktop Layout (md+): Side-by-side ───────────────────── */}
-      <div className="hidden md:grid md:grid-cols-12 gap-3 p-3 lg:p-4 h-full min-h-0 overflow-hidden bg-[#f2f0e8]">
+      <div className="app-container hidden md:grid md:grid-cols-12 gap-3 overflow-hidden bg-[#f2f0e8]">
         {/* Left: Items (md: 6 cols, lg: 7 cols) */}
         <div className="md:col-span-6 lg:col-span-7 border border-[#e6e3da] rounded-[20px] flex flex-col overflow-hidden bg-white h-full min-h-0 shadow-[0_8px_30px_rgba(10,14,26,0.04)]">
           {renderItemsPanel()}
@@ -1051,12 +1051,9 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
           aria-label="Completing bill"
         >
           <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-white/80 bg-white shadow-[0_24px_70px_rgba(15,23,42,0.28)]">
-            <div className="h-1.5 overflow-hidden bg-blue-100">
-              <div className="h-full w-1/3 animate-loading-bar rounded-full bg-blue-600" />
-            </div>
             <div className="flex items-center gap-4 p-5 sm:p-6">
-              <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-blue-700 ring-1 ring-blue-100">
-                <ReceiptText className="h-5 w-5" />
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-blue-50 ring-1 ring-blue-100">
+                <AppLoader size="md" decorative />
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-bold text-slate-900 sm:text-base">Completing your bill</p>

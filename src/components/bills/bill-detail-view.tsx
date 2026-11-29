@@ -25,6 +25,7 @@ import { getBillShareUrl } from "@/lib/base-url";
 import { cancelBillAction } from "@/actions/billing-actions";
 import { WhatsAppBillShare } from "@/components/bills/whatsapp-bill-share";
 import { AppFeedbackDialog } from "@/components/ui/app-feedback-dialog";
+import { AppLoader } from "@/components/ui/app-loader";
 
 export function InstagramLogo({ className = "w-3.5 h-3.5" }: { className?: string }) {
   return (
@@ -250,7 +251,7 @@ export function BillDetailView({
   const totalTaxNum = Number(bill.totalTax || bill.taxAmount || 0);
 
   return (
-    <div className="bill-detail-scroll no-scrollbar flex h-full min-h-0 w-full max-w-5xl mx-auto flex-col overflow-hidden px-3 py-4 sm:px-4 md:px-6">
+    <div className="bill-detail-scroll app-container flex flex-col overflow-hidden">
       {/* Action Bar (hidden when printing) */}
       <div className="mb-4 shrink-0 bg-white p-3 md:p-3.5 rounded-2xl border border-slate-200/90 shadow-xs no-print">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
@@ -351,7 +352,7 @@ export function BillDetailView({
         </div>
       </div>
 
-      <div className="bill-detail-content no-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pb-4 sm:space-y-6">
+      <div className="bill-detail-content app-scroll min-h-0 flex-1 space-y-4 pb-4 sm:space-y-6">
         {/* Cancellation Warning Banner */}
         {bill.status === "CANCELLED" && (
           <div className="bg-red-50 border border-red-200 p-4 rounded-xl text-red-800 space-y-1">
@@ -540,7 +541,7 @@ export function BillDetailView({
         </div>
       ) : (
         /* A4 INVOICE LAYOUT */
-        <div className="a4-invoice space-y-4 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:space-y-5 sm:p-5 md:space-y-6 md:p-8">
+        <div className="a4-invoice mx-auto w-full max-w-5xl space-y-4 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:space-y-5 sm:p-5 md:space-y-6 md:p-8">
           {/* Header */}
           <div className="flex flex-col gap-4 border-b border-slate-200 pb-4 sm:flex-row sm:items-start sm:justify-between sm:pb-6">
             <div>
@@ -888,8 +889,9 @@ export function BillDetailView({
                 type="button"
                 disabled={isPending}
                 onClick={handleCancelBill}
-                className="flex-1 py-2 text-xs font-bold bg-red-600 hover:bg-red-700 text-white rounded-xl shadow-xs transition-colors disabled:opacity-60 cursor-pointer"
+                className="flex flex-1 items-center justify-center gap-2 py-2 text-xs font-bold bg-red-600 hover:bg-red-700 text-white rounded-xl shadow-xs transition-colors disabled:opacity-60 cursor-pointer"
               >
+                {isPending && <AppLoader size="xs" tone="current" decorative />}
                 {isPending ? "Cancelling..." : "Confirm Cancellation"}
               </button>
             </div>

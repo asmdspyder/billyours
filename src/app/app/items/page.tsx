@@ -107,7 +107,7 @@ export default async function ItemsPage(props: ItemsPageProps) {
   });
 
   return (
-    <div className="no-scrollbar overflow-y-auto h-full">
+    <div className="app-container app-scroll">
       <ItemsCatalog
         business={session.account}
         initialItems={itemsResult.map((it) => ({

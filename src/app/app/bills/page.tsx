@@ -155,7 +155,7 @@ export default async function BillsPage(props: BillsPageProps) {
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
   return (
-    <div className="no-scrollbar mx-auto h-full w-full max-w-[1360px] min-w-0 overflow-y-auto px-3 py-4 sm:px-5 md:px-6 lg:px-8 xl:px-10 pb-8">
+    <div className="app-container app-scroll">
       <BillsList
         bills={bills.map((b) => ({
           id: b.id,
