@@ -34,6 +34,7 @@ import {
 } from "@/lib/billing-calculations";
 import { completeBillAction, lookupCustomerPhoneAction } from "@/actions/billing-actions";
 import { AppLoader } from "@/components/ui/app-loader";
+import { AppModal } from "@/components/ui/app-modal";
 import { CategoryFilter } from "@/components/ui/category-filter";
 import { SubscriptionExpiredScreen } from "@/components/subscription/subscription-expired-screen";
 
@@ -103,6 +104,7 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
   const [customerName, setCustomerName] = useState("");
   const [existingCustomerFound, setExistingCustomerFound] = useState(false);
   const [showTaxBreakdownModal, setShowTaxBreakdownModal] = useState(false);
+  const [showClearBillModal, setShowClearBillModal] = useState(false);
 
   // Staff attribution state
   const defaultStaff = staffList?.find((s) => s.isDefault) || (staffList && staffList.length > 0 ? staffList[0] : null);
@@ -121,6 +123,7 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
 
   // Payment state
   const [paymentMethod, setPaymentMethod] = useState<"CASH" | "UPI" | "CARD" | "OTHER">("CASH");
+  const [cashReceived, setCashReceived] = useState("");
 
   // Custom Item Modal state - GST disabled by default
   const [showCustomModal, setShowCustomModal] = useState(false);
@@ -303,10 +306,16 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
     setExistingCustomerFound(false);
     setDiscountType(null);
     setDiscountValue("0");
+    setCashReceived("");
+    setShowClearBillModal(false);
     setSubmitError(null);
     try {
       localStorage.removeItem(DRAFT_STORAGE_KEY);
     } catch {}
+  };
+
+  const requestClearCart = () => {
+    if (cart.length > 0 || customerPhone || customerName) setShowClearBillModal(true);
   };
 
   // Auto-lookup phone
@@ -438,6 +447,7 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
           localStorage.removeItem(DRAFT_STORAGE_KEY);
         } catch {}
         setCart([]);
+        setCashReceived("");
         setCustomerPhone("");
         setCustomerName("");
         router.push(`/app/bills/${res.billId}${res.shareToken ? `?token=${res.shareToken}` : ""}`);
@@ -451,6 +461,11 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
     CARD: <CreditCard className="w-[0.8125rem] h-[0.8125rem]" />,
   };
 
+  const cashReceivedAmount = cashReceived.trim() ? Number(cashReceived) : null;
+  const cashDifference =
+    cashReceivedAmount !== null && Number.isFinite(cashReceivedAmount)
+      ? Math.round((cashReceivedAmount - Number(totals.grandTotal)) * 100) / 100
+      : null;
   const cartCount = cart.reduce((acc, it) => acc + it.quantity, 0);
 
   // Custom Item Live Preview
@@ -653,9 +668,7 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
             {(cart.length > 0 || customerPhone || customerName) && (
               <button
                 type="button"
-                onClick={() => {
-                  if (confirm("Clear entire bill? All items and customer info will be reset.")) clearCart();
-                }}
+                onClick={requestClearCart}
                 className="inline-flex h-7 items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-2 text-[0.625rem] font-semibold text-slate-600 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-600 cursor-pointer whitespace-nowrap"
                 title="Clear entire bill"
                 aria-label="Clear entire bill"
@@ -678,12 +691,8 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
               className={`billing-customer-input h-9 w-full min-w-0 pl-8 ${isSearchingCustomer || existingCustomerFound ? "pr-9" : "pr-2.5"} bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-[0.1875rem] focus:ring-blue-500/15 focus:border-[#2563eb] transition-colors`}
             />
             {isSearchingCustomer && (
-              <span
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-blue-600"
-                role="status"
-                aria-label="Searching for customer"
-              >
-                <AppLoader size="xs" decorative className="flex" />
+              <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-blue-600" aria-hidden="true">
+                <AppLoader size="sm" decorative className="flex" />
               </span>
             )}
             {!isSearchingCustomer && existingCustomerFound && (
@@ -703,6 +712,16 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
               className="billing-customer-input h-9 w-full min-w-0 pl-8 pr-2.5 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-[0.1875rem] focus:ring-blue-500/15 focus:border-[#2563eb] transition-colors"
             />
           </div>
+          {isSearchingCustomer && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="col-span-2 flex items-center gap-2 rounded-lg border border-blue-100 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700"
+            >
+              <AppLoader size="sm" decorative />
+              Looking up customer...
+            </div>
+          )}
         </div>
       </div>
 
@@ -925,7 +944,10 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
                 key={method}
                 type="button"
                 aria-pressed={paymentMethod === method}
-                onClick={() => setPaymentMethod(method)}
+                onClick={() => {
+                  setPaymentMethod(method);
+                  if (method !== "CASH") setCashReceived("");
+                }}
                 className={`flex h-7 min-w-0 items-center justify-center gap-1 rounded-md border px-0.5 text-[0.5625rem] font-semibold transition-colors cursor-pointer ${
                   paymentMethod === method
                     ? "border-blue-600 bg-blue-600 text-white shadow-sm"
@@ -938,6 +960,43 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
             ))}
           </div>
         </div>
+        {paymentMethod === "CASH" && cart.length > 0 && (
+          <div className="mt-1.5 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md border border-blue-100 bg-blue-50/60 px-2 py-1.5">
+            <label className="flex min-w-0 items-center gap-2">
+              <span className="shrink-0 text-[0.625rem] font-semibold text-slate-600">Cash received</span>
+              <span className="flex h-7 min-w-0 flex-1 items-center rounded-md border border-slate-200 bg-white px-2">
+                <span className="mr-1 text-[0.6875rem] text-slate-400">₹</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={cashReceived}
+                  onChange={(event) => setCashReceived(event.target.value)}
+                  aria-label="Cash received from customer"
+                  placeholder="0.00"
+                  className="h-full w-full min-w-0 border-0 bg-transparent p-0 text-right text-xs font-semibold tabular-nums text-slate-900 outline-none focus:ring-0"
+                />
+              </span>
+            </label>
+            <div className="min-w-[5.5rem] text-right">
+              {cashDifference === null ? (
+                <span className="text-[0.5625rem] font-medium text-slate-500">Enter amount</span>
+              ) : (
+                <>
+                  <span className="block text-[0.5625rem] font-medium text-slate-500">
+                    {cashDifference >= 0 ? "Change to return" : "Balance due"}
+                  </span>
+                  <span className={`block text-xs font-bold tabular-nums ${
+                    cashDifference >= 0 ? "text-emerald-700" : "text-amber-700"
+                  }`}>
+                    ₹{Math.abs(cashDifference).toFixed(2)}
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Pinned checkout footer */}
@@ -1048,7 +1107,7 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
           className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/25 p-4 backdrop-blur-sm"
           role="status"
           aria-live="assertive"
-          aria-label="Completing bill"
+          aria-label="Saving Bill"
         >
           <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-white/80 bg-white shadow-[0_24px_70px_rgba(15,23,42,0.28)]">
             <div className="flex items-center gap-4 p-5 sm:p-6">
@@ -1056,14 +1115,43 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
                 <AppLoader size="md" decorative />
               </div>
               <div className="min-w-0">
-                <p className="text-sm font-bold text-slate-900 sm:text-base">Completing your bill</p>
-                <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                  Saving the bill and updating your records…
-                </p>
+                <p className="text-sm font-bold text-slate-900 sm:text-base">Saving Bill</p>
               </div>
             </div>
           </div>
         </div>
+      )}
+
+      {showClearBillModal && (
+        <AppModal
+          title="Clear this bill?"
+          subtitle="This will remove the current items and customer details."
+          onClose={() => setShowClearBillModal(false)}
+          size="sm"
+        >
+          <div className="flex items-start gap-3 rounded-xl border border-amber-100 bg-amber-50/70 p-3">
+            <RotateCcw className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+            <p className="text-sm leading-5 text-slate-700">
+              The current bill, discounts, and customer information will be cleared. This cannot be undone.
+            </p>
+          </div>
+          <div className="mt-5 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowClearBillModal(false)}
+              className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+            >
+              Keep bill
+            </button>
+            <button
+              type="button"
+              onClick={clearCart}
+              className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-700"
+            >
+              Clear bill
+            </button>
+          </div>
+        </AppModal>
       )}
 
       {/* ─── Custom Item Modal with Complete GST Options ────────────────────────── */}

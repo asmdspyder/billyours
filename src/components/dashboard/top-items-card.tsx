@@ -1,6 +1,6 @@
 import { Award, PackageSearch } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { CardLink, DashboardCard, EmptyState } from "./dashboard-card";
+import { DashboardCard, EmptyState } from "./dashboard-card";
 import { formatCurrency, formatInteger } from "./dashboard-format";
 
 export interface TopItemData {
@@ -24,7 +24,6 @@ export function TopItemsCard({ items, rangeLabel }: { items: TopItemData[]; rang
       title="Top selling items"
       description={`By revenue · ${rangeLabel}`}
       icon={Award}
-      action={<CardLink href="/app/items">Catalog</CardLink>}
     >
       {items.length === 0 ? (
         <EmptyState

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import {
   Users,
@@ -15,6 +15,8 @@ import {
   Trash2,
   ExternalLink,
   Star,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import {
   StaffMemberRecord,
@@ -24,12 +26,22 @@ import {
   deleteStaffMemberAction,
   getStaffBillsAction,
 } from "@/actions/staff-actions";
+import { STAFF_BILLS_PAGE_SIZE } from "@/lib/staff-constants";
 import { AppLoader } from "@/components/ui/app-loader";
 import { AppModal } from "@/components/ui/app-modal";
 import { AppFeedbackDialog } from "@/components/ui/app-feedback-dialog";
 
 interface StaffManagementProps {
   initialStaff: StaffMemberRecord[];
+}
+
+interface ActiveStaffBills {
+  staffId: string;
+  staffName: string;
+  bills: StaffBillRecord[];
+  page: number;
+  totalPages: number;
+  totalCount: number;
 }
 
 export function StaffManagement({ initialStaff }: StaffManagementProps) {
@@ -48,12 +60,10 @@ export function StaffManagement({ initialStaff }: StaffManagementProps) {
   const [formError, setFormError] = useState<string | null>(null);
 
   // Associated bills modal
-  const [activeStaffBills, setActiveStaffBills] = useState<{
-    staffName: string;
-    bills: StaffBillRecord[];
-  } | null>(null);
+  const [activeStaffBills, setActiveStaffBills] = useState<ActiveStaffBills | null>(null);
   const [loadingBills, setLoadingBills] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const billsRequestId = useRef(0);
 
   // Open Add Modal
   const openAddModal = () => {
@@ -142,17 +152,51 @@ export function StaffManagement({ initialStaff }: StaffManagementProps) {
   };
 
   // Handle View Associated Bills
-  const handleViewBills = async (staff: StaffMemberRecord) => {
+  const loadStaffBillsPage = async (
+    staffId: string,
+    staffName: string,
+    page: number,
+    openModal = false
+  ) => {
+    const requestId = ++billsRequestId.current;
     setLoadingBills(true);
-    setActiveStaffBills({ staffName: staff.name, bills: [] });
-    const res = await getStaffBillsAction(staff.id);
-    setLoadingBills(false);
-    if (res.success && res.bills) {
-      setActiveStaffBills({ staffName: res.staffName || staff.name, bills: res.bills });
-    } else {
-      setFeedbackMessage(res.error || "Could not retrieve staff bills.");
-      setActiveStaffBills(null);
+    if (openModal) {
+      setActiveStaffBills({ staffId, staffName, bills: [], page: 1, totalPages: 0, totalCount: 0 });
     }
+
+    try {
+      const res = await getStaffBillsAction(staffId, page);
+      if (requestId !== billsRequestId.current) return;
+      if (res.success && res.bills) {
+        setActiveStaffBills({
+          staffId,
+          staffName: res.staffName || staffName,
+          bills: res.bills,
+          page: res.page || 1,
+          totalPages: res.totalPages || 0,
+          totalCount: res.totalCount || 0,
+        });
+      } else {
+        setFeedbackMessage(res.error || "Could not retrieve staff bills.");
+        setActiveStaffBills(null);
+      }
+    } catch (error) {
+      if (requestId !== billsRequestId.current) return;
+      setFeedbackMessage(error instanceof Error ? error.message : "Could not retrieve staff bills.");
+      setActiveStaffBills(null);
+    } finally {
+      if (requestId === billsRequestId.current) setLoadingBills(false);
+    }
+  };
+
+  const handleViewBills = (staff: StaffMemberRecord) => {
+    void loadStaffBillsPage(staff.id, staff.name, 1, true);
+  };
+
+  const closeStaffBills = () => {
+    billsRequestId.current += 1;
+    setLoadingBills(false);
+    setActiveStaffBills(null);
   };
 
   const totalStaffCount = staffList.length;
@@ -206,110 +250,113 @@ export function StaffManagement({ initialStaff }: StaffManagementProps) {
           <span className="text-xs text-slate-500">{totalStaffCount} total</span>
         </div>
         {staffList.length > 0 ? (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {staffList.map((staff) => {
-          const initials = staff.name
-            .split(" ")
-            .map((n) => n[0])
-            .slice(0, 2)
-            .join("")
-            .toUpperCase();
+              const initials = staff.name
+                .split(" ")
+                .map((n) => n[0])
+                .slice(0, 2)
+                .join("")
+                .toUpperCase();
 
-          return (
-            <div
-              key={staff.id}
-              className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-3 transition-shadow hover:shadow-sm"
-            >
-              <div className="flex min-w-0 items-center gap-2.5">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-semibold text-blue-700">
-                    {initials || "ST"}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <h3 className="truncate font-semibold text-slate-900">{staff.name}</h3>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                    {staff.isDefault && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
-                        <Star className="h-3 w-3 fill-current" />
-                        Default
-                      </span>
-                    )}
-                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                      staff.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"
-                    }`}>
-                      {staff.isActive ? "Active" : "Inactive"}
-                    </span>
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => openEditModal(staff)}
-                    aria-label={`Edit ${staff.name}`}
-                    className="rounded-md p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-blue-700"
-                  >
-                    <Edit2 className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(staff)}
-                    aria-label={`Remove ${staff.name}`}
-                    className="rounded-md p-1.5 text-slate-500 transition-colors hover:bg-red-50 hover:text-red-700"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="mt-3 space-y-1.5 border-t border-slate-100 pt-2.5 text-xs text-slate-600">
-                {staff.phone ? (
-                  <div className="flex min-w-0 items-center gap-2">
-                    <Phone className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                    <a
-                      href={`tel:${staff.phone}`}
-                      className="truncate hover:text-blue-700"
-                    >
-                      {staff.phone}
-                    </a>
-                  </div>
-                ) : null}
-                {staff.email ? (
-                  <div className="flex min-w-0 items-center gap-2">
-                    <Mail className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                    <a
-                      href={`mailto:${staff.email}`}
-                      className="truncate hover:text-blue-700"
-                    >
-                      {staff.email}
-                    </a>
-                  </div>
-                ) : null}
-                {!staff.phone && !staff.email && (
-                  <p className="text-xs text-slate-400">No contact details added</p>
-                )}
-              </div>
-
-              <div className="mt-3 flex items-center gap-3 border-t border-slate-100 pt-3">
-                <div className="grid min-w-0 flex-1 grid-cols-2 gap-3">
-                  <div>
-                    <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">Bills</p>
-                    <p className="mt-0.5 truncate text-sm font-semibold tabular-nums text-slate-800">{staff.totalBills}</p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">Billed</p>
-                    <p className="mt-0.5 truncate text-sm font-semibold tabular-nums text-slate-800">₹{staff.totalSales}</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleViewBills(staff)}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 px-2 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
+              return (
+                <article
+                  key={staff.id}
+                  className="group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_2px_10px_rgba(15,23,42,0.035)] transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-[0_12px_28px_rgba(15,23,42,0.08)]"
                 >
-                  <Receipt className="h-3.5 w-3.5" />
-                  View bills
-                </button>
-              </div>
-            </div>
-          );
+                  <div className="h-1 bg-gradient-to-r from-blue-500 via-indigo-500 to-blue-400" />
+                  <div className="flex flex-1 flex-col p-4">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-sm font-bold text-white shadow-sm shadow-blue-900/15">
+                        {initials || "ST"}
+                      </div>
+                      <div className="min-w-0 flex-1 pt-0.5">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <h3 className="truncate text-sm font-bold text-slate-900">{staff.name}</h3>
+                          {staff.isDefault && (
+                            <span
+                              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700"
+                              title="Default staff member"
+                            >
+                              <Star className="h-3 w-3 fill-current" />
+                              Default
+                            </span>
+                          )}
+                        </div>
+                        <span className={`mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-medium ${
+                          staff.isActive ? "text-emerald-700" : "text-slate-500"
+                        }`}>
+                          <span className={`h-1.5 w-1.5 rounded-full ${
+                            staff.isActive ? "bg-emerald-500" : "bg-slate-400"
+                          }`} />
+                          {staff.isActive ? "Active" : "Inactive"}
+                        </span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(staff)}
+                          aria-label={`Edit ${staff.name}`}
+                          className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-blue-50 hover:text-blue-700"
+                        >
+                          <Edit2 className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(staff)}
+                          aria-label={`Remove ${staff.name}`}
+                          className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 min-h-10 space-y-1.5 text-xs text-slate-600">
+                      {staff.phone ? (
+                        <div className="flex min-w-0 items-center gap-2">
+                          <Phone className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                          <a href={`tel:${staff.phone}`} className="truncate hover:text-blue-700">
+                            {staff.phone}
+                          </a>
+                        </div>
+                      ) : null}
+                      {staff.email ? (
+                        <div className="flex min-w-0 items-center gap-2">
+                          <Mail className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                          <a href={`mailto:${staff.email}`} className="truncate hover:text-blue-700">
+                            {staff.email}
+                          </a>
+                        </div>
+                      ) : null}
+                      {!staff.phone && !staff.email && (
+                        <p className="pt-1 text-xs text-slate-400">No contact details added</p>
+                      )}
+                    </div>
+
+                    <div className="mt-4 grid grid-cols-2 divide-x divide-slate-200 rounded-xl border border-slate-100 bg-slate-50/80">
+                      <div className="px-3 py-2.5">
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Bills</p>
+                        <p className="mt-1 text-base font-bold tabular-nums text-slate-900">{staff.totalBills}</p>
+                      </div>
+                      <div className="min-w-0 px-3 py-2.5">
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Billed</p>
+                        <p className="mt-1 truncate text-base font-bold tabular-nums text-slate-900">₹{staff.totalSales}</p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleViewBills(staff)}
+                      className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
+                    >
+                      <Receipt className="h-3.5 w-3.5" />
+                      View bills
+                      <ExternalLink className="ml-auto h-3 w-3 text-slate-400" />
+                    </button>
+                  </div>
+                </article>
+              );
             })}
           </div>
         ) : (
@@ -422,84 +469,92 @@ export function StaffManagement({ initialStaff }: StaffManagementProps) {
       {/* Staff Associated Bills Drawer / Modal */}
       {activeStaffBills && (
         <div className="fixed inset-0 z-[90] flex h-[100dvh] w-screen items-end justify-center bg-slate-950/45 p-0 backdrop-blur-sm sm:items-center sm:p-4">
-          <div className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:max-w-2xl sm:rounded-2xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="staff-bills-title"
+            className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:max-w-5xl sm:rounded-2xl"
+          >
+            <div className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 px-4 py-4 sm:px-6">
+              <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <Receipt className="w-5 h-5 text-blue-600" />
-                  <h3 className="font-black text-base text-slate-900">
+                  <Receipt className="h-5 w-5 shrink-0 text-blue-600" />
+                  <h3 id="staff-bills-title" className="truncate text-base font-bold text-slate-900">
                     Bills Attributed to {activeStaffBills.staffName}
                   </h3>
                 </div>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Showing all bills created or serviced by this staff member.
+                <p className="mt-1 text-xs text-slate-500">
+                  Most recent bills first · {activeStaffBills.totalCount} total
                 </p>
               </div>
               <button
-                onClick={() => setActiveStaffBills(null)}
-                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg"
+                type="button"
+                onClick={closeStaffBills}
+                aria-label="Close staff bills"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-800"
               >
-                <X className="w-4 h-4" />
+                <X className="h-4 w-4" />
               </button>
             </div>
 
-            {loadingBills ? (
-              <div role="status" className="flex flex-col items-center gap-2 py-12 text-xs text-slate-400">
-                <AppLoader size="lg" decorative />
-                <span>Loading associated bills...</span>
-              </div>
-            ) : activeStaffBills.bills.length === 0 ? (
-              <div className="py-10 text-center space-y-2">
-                <Receipt className="w-8 h-8 text-slate-300 mx-auto" />
-                <p className="text-xs font-semibold text-slate-600">
-                  No bills have been created by {activeStaffBills.staffName} yet.
-                </p>
-                <p className="text-[11px] text-slate-400">
-                  Select {activeStaffBills.staffName} on the POS billing screen when completing a transaction.
-                </p>
-              </div>
-            ) : (
-              <div className="flex-1 overflow-y-auto space-y-2 pr-1">
-                <div className="border border-slate-200 rounded-xl overflow-hidden">
-                  <table className="w-full table-fixed text-left text-xs">
-                    <thead className="bg-slate-50 text-slate-500 uppercase font-bold text-[10px] border-b border-slate-200">
+            <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6">
+              {loadingBills ? (
+                <div className="flex min-h-56 items-center justify-center rounded-xl border border-slate-100 bg-slate-50/60">
+                  <AppLoader size="lg" label="Loading bills..." />
+                </div>
+              ) : activeStaffBills.totalCount === 0 ? (
+                <div className="flex min-h-56 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-4 text-center">
+                  <Receipt className="h-8 w-8 text-slate-300" />
+                  <p className="text-sm font-semibold text-slate-700">
+                    No bills have been created by {activeStaffBills.staffName} yet.
+                  </p>
+                  <p className="max-w-md text-xs text-slate-500">
+                    Select {activeStaffBills.staffName} on the billing screen when completing a transaction.
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="table-edge-inset w-full min-w-[780px] text-left text-xs">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase text-slate-500">
                       <tr>
-                        <th className="w-[18%] px-4 py-3 align-middle">Bill #</th>
-                        <th className="w-[16%] px-4 py-3 align-middle">Date</th>
-                        <th className="w-[26%] px-4 py-3 align-middle">Customer</th>
-                        <th className="w-[16%] px-4 py-3 align-middle">Payment</th>
-                        <th className="w-[16%] px-4 py-3 text-right align-middle">Amount</th>
-                        <th className="w-[8%] px-4 py-3 text-center align-middle">View</th>
+                        <th className="px-4 py-3">Bill number</th>
+                        <th className="px-4 py-3">Date</th>
+                        <th className="px-4 py-3">Customer</th>
+                        <th className="px-4 py-3">Payment</th>
+                        <th className="px-4 py-3 text-right">Amount</th>
+                        <th className="px-4 py-3 text-center">View</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {activeStaffBills.bills.map((b) => (
-                        <tr key={b.id} className="hover:bg-slate-50/80 transition-colors">
-                          <td className="h-12 px-4 py-3 align-middle font-mono font-bold text-slate-900">
+                        <tr key={b.id} className="transition-colors hover:bg-slate-50/80">
+                          <td className="px-4 py-3 font-mono font-bold text-slate-900">
                             {b.billNumber}
                           </td>
-                          <td className="h-12 px-4 py-3 align-middle text-slate-600 whitespace-nowrap">
+                          <td className="whitespace-nowrap px-4 py-3 text-slate-600">
                             {b.completedAt}
                           </td>
-                          <td className="h-12 px-4 py-3 align-middle font-medium text-slate-800">
-                            {b.customerName}
+                          <td className="px-4 py-3 font-medium text-slate-800">
+                            <span>{b.customerName}</span>
+                            {b.customerPhone && <span className="mt-0.5 block text-[11px] text-slate-500">{b.customerPhone}</span>}
                           </td>
-                          <td className="h-12 px-4 py-3 align-middle">
-                            <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700">
+                          <td className="px-4 py-3">
+                            <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-700">
                               {b.paymentMethod}
                             </span>
                           </td>
-                          <td className="h-12 px-4 py-3 align-middle text-right font-extrabold text-slate-900">
+                          <td className="px-4 py-3 text-right font-extrabold text-slate-900">
                             ₹{b.grandTotal}
                           </td>
-                          <td className="h-12 px-4 py-3 align-middle text-center">
+                          <td className="px-4 py-3 text-center">
                             <Link
                               href={`/app/bills/${b.id}`}
                               target="_blank"
-                              className="inline-flex items-center p-1 text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded"
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-blue-600 transition-colors hover:bg-blue-50 hover:text-blue-800"
                               title="Open Bill"
+                              aria-label={`Open bill ${b.billNumber}`}
                             >
-                              <ExternalLink className="w-3.5 h-3.5" />
+                              <ExternalLink className="h-3.5 w-3.5" />
                             </Link>
                           </td>
                         </tr>
@@ -507,19 +562,59 @@ export function StaffManagement({ initialStaff }: StaffManagementProps) {
                     </tbody>
                   </table>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
-            <div className="flex items-center justify-between pt-3 border-t border-slate-100 text-xs">
-              <span className="text-slate-500 font-medium">
-                Total: <strong>{activeStaffBills.bills.length} bills</strong>
+            <div className="flex shrink-0 flex-col gap-3 border-t border-slate-200 bg-white px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between sm:px-6">
+              <span className="font-medium text-slate-500">
+                {activeStaffBills.totalCount === 0 ? (
+                  "0 bills"
+                ) : (
+                  <>
+                    Showing{" "}
+                    <strong className="text-slate-700">
+                      {(activeStaffBills.page - 1) * STAFF_BILLS_PAGE_SIZE + 1}–
+                      {Math.min(activeStaffBills.page * STAFF_BILLS_PAGE_SIZE, activeStaffBills.totalCount)}
+                    </strong>{" "}
+                    of <strong className="text-slate-700">{activeStaffBills.totalCount}</strong> bills
+                  </>
+                )}
               </span>
-              <button
-                onClick={() => setActiveStaffBills(null)}
-                className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl"
-              >
-                Close
-              </button>
+              <div className="flex items-center justify-between gap-2 sm:justify-end">
+                {activeStaffBills.totalPages > 1 && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void loadStaffBillsPage(activeStaffBills.staffId, activeStaffBills.staffName, activeStaffBills.page - 1)}
+                      disabled={loadingBills || activeStaffBills.page <= 1}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2.5 font-semibold text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                      Previous
+                    </button>
+                    <span className="whitespace-nowrap text-slate-500">
+                      Page <strong className="text-slate-700">{activeStaffBills.page}</strong> of{" "}
+                      <strong className="text-slate-700">{activeStaffBills.totalPages}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void loadStaffBillsPage(activeStaffBills.staffId, activeStaffBills.staffName, activeStaffBills.page + 1)}
+                      disabled={loadingBills || activeStaffBills.page >= activeStaffBills.totalPages}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2.5 font-semibold text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      Next
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={closeStaffBills}
+                  className="h-8 rounded-lg bg-slate-100 px-3 font-semibold text-slate-700 transition-colors hover:bg-slate-200"
+                >
+                  Close
+                </button>
+              </div>
             </div>
           </div>
         </div>

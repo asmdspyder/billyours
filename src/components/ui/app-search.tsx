@@ -81,13 +81,22 @@ export function AppSearch({
           aria-label={isSearching ? "Searching" : "Search"}
           className="absolute right-1 top-1/2 flex h-8 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 transition hover:bg-blue-50 hover:text-blue-700"
         >
-          {isSearching ? (
-            <AppLoader size="sm" tone="current" decorative />
-          ) : (
-            <Search className="h-4 w-4" />
-          )}
+          <Search className="h-4 w-4" />
         </button>
       </form>
+      {isSearching && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mt-2 flex items-center gap-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700"
+        >
+          <AppLoader size="md" decorative />
+          <span>Searching...</span>
+          <span className="ml-auto h-1.5 w-16 overflow-hidden rounded-full bg-blue-100" aria-hidden="true">
+            <span className="block h-full w-1/2 animate-pulse rounded-full bg-blue-500" />
+          </span>
+        </div>
+      )}
     </div>
   );
 }

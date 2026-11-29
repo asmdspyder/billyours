@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ChevronRight, Clock, ReceiptText } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { CardLink, DashboardCard, EmptyState } from "./dashboard-card";
+import { DashboardCard, EmptyState } from "./dashboard-card";
 import { formatCurrency, getInitials } from "./dashboard-format";
 
 export interface RecentBillData {
@@ -20,7 +20,6 @@ export function RecentBillsCard({ bills, rangeLabel }: { bills: RecentBillData[]
       title="Recent bills"
       description={`Latest completed · ${rangeLabel}`}
       icon={Clock}
-      action={<CardLink href="/app/bills">View all</CardLink>}
       flush
     >
       {bills.length === 0 ? (

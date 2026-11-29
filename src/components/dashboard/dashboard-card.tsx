@@ -1,6 +1,5 @@
 import type { ComponentType, ReactNode } from "react";
-import Link from "next/link";
-import { ArrowUpRight, Minus, TrendingDown, TrendingUp } from "lucide-react";
+import { Minus, TrendingDown, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Trend, TrendDirection } from "./dashboard-format";
 
@@ -44,22 +43,6 @@ export function DashboardCard({
       </header>
       <div className={cn("flex-1", !flush && "p-4 sm:p-5", bodyClassName)}>{children}</div>
     </section>
-  );
-}
-
-/** Compact "View all"-style link for card headers. */
-export function CardLink({ href, children }: { href: string; children: ReactNode }) {
-  return (
-    <Link
-      href={href}
-      className="group inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-blue-600 transition-colors hover:bg-blue-50 hover:text-blue-700"
-    >
-      {children}
-      <ArrowUpRight
-        className="h-3.5 w-3.5 transition-transform group-hover:-translate-y-px group-hover:translate-x-px"
-        aria-hidden
-      />
-    </Link>
   );
 }
 

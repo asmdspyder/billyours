@@ -24,7 +24,7 @@ interface AppNavbarProps {
 
 const NAV_LINKS = [
   { href: "/app/billing", label: "New Bill", shortLabel: "New", icon: PlusCircle },
-  { href: "/app/dashboard", label: "Dashboard", shortLabel: "Home", icon: LayoutDashboard },
+  { href: "/app/dashboard", label: "Dashboard", shortLabel: "Dashboard", icon: LayoutDashboard },
   { href: "/app/bills", label: "Bills", shortLabel: "Bills", icon: History },
   { href: "/app/items", label: "Items", shortLabel: "Items", icon: Package },
   { href: "/app/customers", label: "Customers", shortLabel: "People", icon: Users },

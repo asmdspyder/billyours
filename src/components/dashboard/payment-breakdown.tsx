@@ -1,5 +1,5 @@
 import { CreditCard, Smartphone, Wallet, WalletCards } from "lucide-react";
-import { CardLink, DashboardCard, EmptyState } from "./dashboard-card";
+import { DashboardCard, EmptyState } from "./dashboard-card";
 import { formatCurrency, formatInteger } from "./dashboard-format";
 
 export interface PaymentMethodData {
@@ -46,7 +46,6 @@ export function PaymentBreakdown({ methods, rangeLabel }: PaymentBreakdownProps)
       title="Collections by mode"
       description={rangeLabel}
       icon={WalletCards}
-      action={<CardLink href="/app/bills">Receipts</CardLink>}
     >
       {totalAmount <= 0 ? (
         <EmptyState

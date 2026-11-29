@@ -1,3 +1,7 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+
 interface CategoryFilterProps {
   categories: string[];
   selectedCategory: string | null;
@@ -13,6 +17,28 @@ export function CategoryFilter({
   allCount,
   categoryCounts,
 }: CategoryFilterProps) {
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const list = listRef.current;
+    const selected = list?.querySelector<HTMLButtonElement>("[data-selected='true']");
+    if (!list || !selected) return;
+
+    const buttons = list.querySelectorAll("button");
+    if (selected === buttons[0] || selected === buttons[1]) {
+      list.scrollTo({ left: 0, behavior: "smooth" });
+      return;
+    }
+
+    const listRect = list.getBoundingClientRect();
+    const selectedRect = selected.getBoundingClientRect();
+    const selectedCenter = selectedRect.left - listRect.left + list.scrollLeft + selectedRect.width / 2;
+    list.scrollTo({
+      left: selectedCenter - list.clientWidth / 2,
+      behavior: "smooth",
+    });
+  }, [categories, selectedCategory]);
+
   if (categories.length === 0) return null;
 
   const chipClass = (selected: boolean) =>
@@ -28,11 +54,15 @@ export function CategoryFilter({
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-2.5">
-      <div className="no-scrollbar flex items-center gap-2 overflow-x-auto scroll-smooth">
+      <div
+        ref={listRef}
+        className="no-scrollbar flex items-center gap-2 overflow-x-auto scroll-smooth"
+      >
         <button
           type="button"
           onClick={() => onSelect(null)}
           aria-pressed={selectedCategory === null}
+          data-selected={selectedCategory === null}
           className={`${chipClass(selectedCategory === null)} cursor-pointer`}
         >
           <span>All</span>
@@ -50,6 +80,7 @@ export function CategoryFilter({
               type="button"
               onClick={() => onSelect(selected ? null : category)}
               aria-pressed={selected}
+              data-selected={selected}
               className={`${chipClass(selected)} cursor-pointer`}
             >
               <span>{category}</span>

@@ -1,9 +1,8 @@
 "use client";
 
 import { memo, useCallback, useMemo, useTransition } from "react";
-import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Coffee, Flame, IndianRupee, Plus, ReceiptText, ShoppingBag, Store, Users } from "lucide-react";
+import { Flame, IndianRupee, ReceiptText, ShoppingBag, Store } from "lucide-react";
 import type { DashboardPreset, DashboardRange } from "@/lib/dashboard-range";
 import { ModernSalesChart, type SalesPoint, type SeriesGranularity } from "./modern-sales-chart";
 import { DashboardDateFilter, type DashboardRangeSelection } from "./dashboard-date-filter";
@@ -109,7 +108,7 @@ export function ModernDashboardClient({ businessName, ownerName, ...data }: Mode
 
 function DashboardHeader({ businessName, ownerName }: { businessName: string; ownerName: string }) {
   return (
-    <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <header>
       <div className="min-w-0">
         <p className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
           <Store className="h-3.5 w-3.5 shrink-0" aria-hidden />
@@ -120,30 +119,6 @@ function DashboardHeader({ businessName, ownerName }: { businessName: string; ow
           Welcome back, <span className="font-medium text-slate-700">{ownerName}</span>. Here’s how your store is
           performing.
         </p>
-      </div>
-
-      <div className="flex shrink-0 items-center gap-2">
-        <Link
-          href="/app/customers"
-          className="hidden h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50 sm:inline-flex"
-        >
-          <Users className="h-3.5 w-3.5 text-slate-500" aria-hidden />
-          Customers
-        </Link>
-        <Link
-          href="/app/items"
-          className="hidden h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50 sm:inline-flex"
-        >
-          <Coffee className="h-3.5 w-3.5 text-slate-500" aria-hidden />
-          Catalog
-        </Link>
-        <Link
-          href="/app/billing"
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 transition-colors hover:bg-blue-700 active:bg-blue-800"
-        >
-          <Plus className="h-4 w-4" aria-hidden />
-          New bill
-        </Link>
       </div>
     </header>
   );

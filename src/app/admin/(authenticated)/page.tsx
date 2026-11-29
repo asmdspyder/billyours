@@ -176,8 +176,8 @@ export default async function AdminOverviewPage() {
         </div>
 
         {/* Desktop & Tablet Table (sm+) */}
-        <div className="hidden sm:block overflow-x-auto">
-          <table className="w-full text-left text-sm">
+        <div className="hidden overflow-x-auto sm:block">
+          <table className="table-edge-inset w-full text-left text-sm">
             <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase font-semibold text-slate-500">
               <tr>
                 <th className="px-4 py-2.5">Business Name</th>

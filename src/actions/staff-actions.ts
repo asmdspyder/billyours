@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { revalidatePath } from "next/cache";
 import { requireBusinessAccount } from "@/lib/auth";
 import { sql } from "@/db";
+import { STAFF_BILLS_PAGE_SIZE } from "@/lib/staff-constants";
 
 export interface StaffMemberRecord {
   id: string;
@@ -230,11 +231,20 @@ export async function deleteStaffMemberAction(
 }
 
 /**
- * Get all bills associated with a specific staff member.
+ * Get one page of bills associated with a specific staff member.
  */
 export async function getStaffBillsAction(
-  staffId: string
-): Promise<{ success: boolean; bills?: StaffBillRecord[]; staffName?: string; error?: string }> {
+  staffId: string,
+  requestedPage = 1
+): Promise<{
+  success: boolean;
+  bills?: StaffBillRecord[];
+  staffName?: string;
+  totalCount?: number;
+  page?: number;
+  totalPages?: number;
+  error?: string;
+}> {
   try {
     const session = await requireBusinessAccount();
     const accountId = session.account.id;
@@ -248,6 +258,19 @@ export async function getStaffBillsAction(
     }
 
     const staffName = staffRow[0].name;
+    const countRows = await sql`
+      SELECT COUNT(*) AS total_count
+      FROM bills b
+      WHERE b.account_id = ${accountId}
+        AND (b.staff_id = ${staffId} OR (b.staff_id IS NULL AND b.staff_name_snapshot = ${staffName}));
+    `;
+    const totalCount = Number(countRows[0]?.total_count || 0);
+    const totalPages = Math.ceil(totalCount / STAFF_BILLS_PAGE_SIZE);
+    const pageNumber = Number.isFinite(requestedPage)
+      ? Math.max(1, Math.floor(requestedPage))
+      : 1;
+    const page = Math.min(pageNumber, Math.max(totalPages, 1));
+    const offset = (page - 1) * STAFF_BILLS_PAGE_SIZE;
 
     const billRows = await sql`
       SELECT
@@ -263,7 +286,9 @@ export async function getStaffBillsAction(
       FROM bills b
       WHERE b.account_id = ${accountId}
         AND (b.staff_id = ${staffId} OR (b.staff_id IS NULL AND b.staff_name_snapshot = ${staffName}))
-      ORDER BY b.completed_at DESC;
+      ORDER BY b.completed_at DESC
+      LIMIT ${STAFF_BILLS_PAGE_SIZE}
+      OFFSET ${offset};
     `;
 
     const bills: StaffBillRecord[] = billRows.map((r: any) => ({
@@ -282,7 +307,7 @@ export async function getStaffBillsAction(
       }),
     }));
 
-    return { success: true, bills, staffName };
+    return { success: true, bills, staffName, totalCount, page, totalPages };
   } catch (err: any) {
     console.error("Error getting staff bills:", err);
     return { success: false, error: err.message || "Failed to load staff bills." };

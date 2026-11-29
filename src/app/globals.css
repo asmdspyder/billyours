@@ -431,6 +431,16 @@ body {
   height: 48px;
 }
 
+.table-edge-inset th:first-child,
+.table-edge-inset td:first-child {
+  padding-left: 1.75rem;
+}
+
+.table-edge-inset th:last-child,
+.table-edge-inset td:last-child {
+  padding-right: 1.75rem;
+}
+
 .app-typography .text-xs {
   font-size: var(--type-secondary);
   line-height: 1.5;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { PageLoader } from "@/components/ui/page-loader";
@@ -42,9 +42,12 @@ export function NavigationOverlay() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const routeKey = `${pathname}?${searchParams.toString()}`;
-  const isNavigating = usePendingNavigation() !== null;
+  const pendingNavigation = usePendingNavigation();
+  const isNavigating = pendingNavigation !== null;
   // Cached or fast pages render before this flips, so they appear with no loader at all.
   const showLoader = useDelayedFlag(isNavigating);
+  const previousRouteKey = useRef(routeKey);
+  const [finishAfterCycle, setFinishAfterCycle] = useState(false);
 
   useEffect(() => {
     // Capture phase: Next's <Link> calls preventDefault() itself, so a bubbling
@@ -57,16 +60,31 @@ export function NavigationOverlay() {
     return () => document.removeEventListener("click", handleClick, true);
   }, []);
 
-  // The new route has rendered: navigation is complete.
+  // Keep the overlay until the receipt finishes its current cycle, so it is not
+  // cut off halfway through printing when a route finishes quickly.
   useEffect(() => {
-    setPendingNavigation(null);
-  }, [routeKey]);
+    if (previousRouteKey.current === routeKey) return;
+    previousRouteKey.current = routeKey;
+    if (!isNavigating) return;
+
+    if (showLoader && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setFinishAfterCycle(true);
+    } else {
+      setPendingNavigation(null);
+    }
+  }, [isNavigating, routeKey, showLoader]);
 
   useEffect(() => {
     if (!isNavigating) return;
     const timeout = window.setTimeout(() => setPendingNavigation(null), MAX_PENDING_MS);
     return () => window.clearTimeout(timeout);
   }, [isNavigating]);
+
+  const handleCycleComplete = () => {
+    if (!finishAfterCycle) return;
+    setFinishAfterCycle(false);
+    setPendingNavigation(null);
+  };
 
   return (
     <div
@@ -85,7 +103,7 @@ export function NavigationOverlay() {
         )}
       >
         {/* Paused while hidden, so the idle overlay costs nothing and still fades out intact. */}
-        <PageLoader paused={!showLoader} />
+        <PageLoader paused={!showLoader} onCycleComplete={handleCycleComplete} />
       </div>
     </div>
   );

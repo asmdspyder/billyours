@@ -34,7 +34,7 @@ export function DataTable({
 }: DataTableProps) {
   return (
     <div className="no-scrollbar w-full overflow-x-auto">
-      <table className={`data-table w-full border-separate border-spacing-0 ${minWidth} text-sm`}>
+      <table className={`data-table table-edge-inset w-full border-separate border-spacing-0 ${minWidth} text-sm`}>
         <thead className={headerClassName}>
           <tr>
             {columns.map((column) => (

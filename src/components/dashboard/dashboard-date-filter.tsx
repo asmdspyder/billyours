@@ -16,12 +16,12 @@ export type DashboardRangeSelection =
   | { preset: Exclude<DashboardPreset, "custom"> }
   | { preset: "custom"; from: string; to: string };
 
-const PRESET_OPTIONS: ReadonlyArray<{ value: DashboardPreset; label: string }> = [
-  { value: "today", label: "Today" },
-  { value: "yesterday", label: "Yesterday" },
-  { value: "this_month", label: "This month" },
-  { value: "last_month", label: "Last month" },
-  { value: "custom", label: "Custom range" },
+const PRESET_OPTIONS: ReadonlyArray<{ value: DashboardPreset; label: string; shortLabel: string }> = [
+  { value: "today", label: "Today", shortLabel: "Today" },
+  { value: "yesterday", label: "Yesterday", shortLabel: "Yesterday" },
+  { value: "this_month", label: "This month", shortLabel: "This mo." },
+  { value: "last_month", label: "Last month", shortLabel: "Last mo." },
+  { value: "custom", label: "Custom range", shortLabel: "Custom" },
 ];
 
 const DATE_INPUT_CLASS =
@@ -80,11 +80,11 @@ export function DashboardDateFilter({ range, rangeLabel, isPending, onChange }: 
       className="rounded-2xl border border-slate-200 bg-white p-3 sm:px-4"
     >
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <fieldset className="min-w-0">
+        <fieldset className="w-full min-w-0 lg:w-auto">
           <legend className="sr-only">Date range</legend>
-          <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+          <div className="no-scrollbar flex w-full items-center gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1 lg:w-fit">
             {PRESET_OPTIONS.map((option) => (
-              <label key={option.value} className="flex-auto sm:flex-none">
+              <label key={option.value} className="min-w-0 flex-1 lg:flex-none">
                 <input
                   type="radio"
                   name="dashboard-range"
@@ -93,8 +93,9 @@ export function DashboardDateFilter({ range, rangeLabel, isPending, onChange }: 
                   onChange={() => handlePresetChange(option.value)}
                   className="peer sr-only"
                 />
-                <span className="block cursor-pointer whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-xs font-medium text-slate-600 transition-colors hover:text-slate-900 peer-checked:bg-white peer-checked:font-semibold peer-checked:text-slate-900 peer-checked:shadow-sm peer-checked:ring-1 peer-checked:ring-slate-900/5 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-blue-600">
-                  {option.label}
+                <span className="block cursor-pointer whitespace-nowrap rounded-lg px-1.5 py-2 text-center text-[10px] font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 peer-checked:bg-blue-600 peer-checked:font-semibold peer-checked:text-white peer-checked:shadow-sm peer-checked:shadow-blue-600/20 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-blue-600 sm:px-3 sm:py-1.5 sm:text-xs">
+                  <span className="sm:hidden">{option.shortLabel}</span>
+                  <span className="hidden sm:inline">{option.label}</span>
                 </span>
               </label>
             ))}
@@ -155,7 +156,6 @@ export function DashboardDateFilter({ range, rangeLabel, isPending, onChange }: 
             {isPending && <AppLoader size="xs" tone="current" decorative />}
             Apply
           </button>
-          <p className="w-full text-[11px] text-slate-400">Up to {MAX_RANGE_DAYS} days, ending today or earlier.</p>
           {error && (
             <p role="alert" className="w-full text-xs font-semibold text-rose-600">
               {error}
