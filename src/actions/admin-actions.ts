@@ -68,6 +68,14 @@ export async function adminCreateAccountAction(
       VALUES (${seqId}, ${accountId}, ${new Date().getFullYear()}, 0, NOW());
     `;
 
+    // Initialize default primary billing space "1"
+    const defaultSpaceId = "spc_" + crypto.randomBytes(8).toString("hex");
+    await sql`
+      INSERT INTO billing_spaces (id, account_id, name, position, is_default, created_at, updated_at)
+      VALUES (${defaultSpaceId}, ${accountId}, '1', 1, true, NOW(), NOW())
+      ON CONFLICT (account_id) WHERE is_default = true DO NOTHING;
+    `;
+
     await recordAdminAuditLog(adminSession.user.id, accountId, "ACCOUNT_CREATED", {
       businessName,
       ownerEmail: email,

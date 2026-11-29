@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useTransition, useEffect, useRef } from "react";
+import { useState, useMemo, useTransition, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import {
   Search,
@@ -20,19 +20,30 @@ import {
   CheckCircle2,
   ShoppingBag,
   ChevronDown,
-  ShieldAlert,
-  UserCheck,
   RotateCcw,
+  Pencil,
 } from "lucide-react";
 import {
   calculateBillTotals,
   calculateItemGstPreview,
-  INDIAN_STATES,
   STANDARD_GST_RATES,
   type TaxTreatment,
   type PriceType,
 } from "@/lib/billing-calculations";
 import { completeBillAction, lookupCustomerPhoneAction } from "@/actions/billing-actions";
+import {
+  clearBillingSpaceAction,
+  createBillingSpaceAction,
+  deleteBillingSpaceAction,
+  renameBillingSpaceAction,
+  syncBillingSpaceDraftAction,
+} from "@/actions/billing-space-actions";
+import {
+  MAX_BILLING_SPACES,
+  MAX_BILLING_SPACE_NAME_LENGTH,
+  type BillingSpaceData,
+  type BillingSpaceLine,
+} from "@/lib/billing-spaces";
 import { AppLoader } from "@/components/ui/app-loader";
 import { AppModal } from "@/components/ui/app-modal";
 import { CategoryFilter } from "@/components/ui/category-filter";
@@ -50,18 +61,7 @@ interface Item {
   hsnSacCode?: string | null;
 }
 
-interface CartLine {
-  tempId: string;
-  itemId?: string | null;
-  name: string;
-  unitPrice: number;
-  quantity: number;
-  unitLabel?: string;
-  taxTreatment: TaxTreatment;
-  gstRate: number;
-  priceType: PriceType;
-  hsnSacCode?: string | null;
-}
+type CartLine = BillingSpaceLine;
 
 interface StaffOption {
   id: string;
@@ -85,11 +85,19 @@ interface BillingWorkspaceProps {
   initialItems: Item[];
   categories: string[];
   staffList?: StaffOption[];
+  initialSpaces?: BillingSpaceData[];
 }
 
-export function BillingWorkspace({ business, initialItems, categories, staffList }: BillingWorkspaceProps) {
+export function BillingWorkspace({
+  business,
+  initialItems,
+  categories,
+  staffList,
+  initialSpaces,
+}: BillingWorkspaceProps) {
   const router = useRouter();
   const DRAFT_STORAGE_KEY = `billyours_billing_draft_${business.id}`;
+  const ACTIVE_SPACE_STORAGE_KEY = `billyours_active_space_${business.id}`;
 
   // Mobile: active tab — "items" or "bill"
   const [mobileTab, setMobileTab] = useState<"items" | "bill">("items");
@@ -98,32 +106,58 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
 
-  // Cart state
-  const [cart, setCart] = useState<CartLine[]>([]);
-  const [customerPhone, setCustomerPhone] = useState("");
-  const [customerName, setCustomerName] = useState("");
-  const [existingCustomerFound, setExistingCustomerFound] = useState(false);
+  const defaultStaff =
+    staffList?.find((s) => s.isDefault) || (staffList && staffList.length > 0 ? staffList[0] : null);
+  const defaultStaffId = defaultStaff?.id || "";
+
+  // ─── Multi-Space State (up to 8 concurrent billing spaces) ─────────────────
+  const [spaces, setSpaces] = useState<BillingSpaceData[]>(() => {
+    if (initialSpaces && initialSpaces.length > 0) {
+      return initialSpaces.map((sp) => ({
+        ...sp,
+        staffId: sp.staffId || defaultStaffId,
+      }));
+    }
+    return [
+      {
+        id: "default",
+        name: "1",
+        position: 1,
+        isDefault: true,
+        customerName: "",
+        customerPhone: "",
+        staffId: defaultStaffId,
+        discountType: null,
+        discountValue: "0",
+        paymentMethod: "CASH",
+        items: [],
+      },
+    ];
+  });
+  const [activeSpaceId, setActiveSpaceId] = useState<string>(() => {
+    if (initialSpaces && initialSpaces.length > 0) {
+      return initialSpaces[0].id;
+    }
+    return "default";
+  });
+
+  const activeSpace = useMemo(
+    () => spaces.find((s) => s.id === activeSpaceId) || spaces[0],
+    [spaces, activeSpaceId]
+  );
+
+  // Per-space transient UI states
+  const [cashReceivedBySpace, setCashReceivedBySpace] = useState<Record<string, string>>({});
+  const [existingCustomerFoundBySpace, setExistingCustomerFoundBySpace] = useState<Record<string, boolean>>({});
   const [showTaxBreakdownModal, setShowTaxBreakdownModal] = useState(false);
   const [showClearBillModal, setShowClearBillModal] = useState(false);
 
-  // Staff attribution state
-  const defaultStaff = staffList?.find((s) => s.isDefault) || (staffList && staffList.length > 0 ? staffList[0] : null);
-  const [selectedStaffId, setSelectedStaffId] = useState<string>(defaultStaff?.id || "");
-
-  useEffect(() => {
-    if (!selectedStaffId && staffList && staffList.length > 0) {
-      const def = staffList.find((s) => s.isDefault) || staffList[0];
-      setSelectedStaffId(def.id);
-    }
-  }, [staffList, selectedStaffId]);
-
-  // Discount state
-  const [discountType, setDiscountType] = useState<"FIXED" | "PERCENTAGE" | null>(null);
-  const [discountValue, setDiscountValue] = useState<string>("0");
-
-  // Payment state
-  const [paymentMethod, setPaymentMethod] = useState<"CASH" | "UPI" | "CARD" | "OTHER">("CASH");
-  const [cashReceived, setCashReceived] = useState("");
+  // Space CRUD UI states (create, rename, delete)
+  const [isSpaceMutating, setIsSpaceMutating] = useState(false);
+  const [editingSpace, setEditingSpace] = useState<BillingSpaceData | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [deletingSpace, setDeletingSpace] = useState<BillingSpaceData | null>(null);
 
   // Custom Item Modal state - GST disabled by default
   const [showCustomModal, setShowCustomModal] = useState(false);
@@ -145,55 +179,359 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
   const [showExpiredPopup, setShowExpiredPopup] = useState(false);
   const [recentlyAddedId, setRecentlyAddedId] = useState<string | null>(null);
   const [isSearchingCustomer, setIsSearchingCustomer] = useState(false);
-  const checkoutIdempotencyRef = useRef<string | null>(null);
+
+  // Refs for debounced DB sync and per-space idempotency keys
+  const latestSpacesRef = useRef<BillingSpaceData[]>(spaces);
+  latestSpacesRef.current = spaces;
+  const syncTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const checkoutIdempotencyBySpaceRef = useRef<Record<string, string | null>>({});
+  const desktopSpacesListRef = useRef<HTMLDivElement>(null);
+  const mobileSpacesListRef = useRef<HTMLDivElement>(null);
+  const renameInputRef = useRef<HTMLInputElement>(null);
 
   const isCompositionOrUnregistered =
     business.gstRegistrationType === "COMPOSITION" ||
     business.gstRegistrationType === "UNREGISTERED";
 
-  // ─── 1. Load saved draft from localStorage on mount ────────────────────────
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(DRAFT_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed.cart)) {
-          const validIds = new Set(initialItems.map((it) => it.id));
-          const sanitized = parsed.cart.map((line: any) => ({
-            tempId: line.tempId || "tmp_" + Math.random().toString(36).substring(2, 7),
-            itemId: line.itemId && validIds.has(line.itemId) ? line.itemId : null,
-            name: line.name || "Item",
-            unitPrice: Number(line.unitPrice) || 0,
-            quantity: Number(line.quantity) || 1,
-            unitLabel: line.unitLabel || "",
-            taxTreatment: (line.taxTreatment || "TAXABLE") as TaxTreatment,
-            gstRate: Number(line.gstRate !== undefined ? line.gstRate : 18),
-            priceType: (line.priceType || "EXCLUSIVE") as PriceType,
-            hsnSacCode: line.hsnSacCode || null,
-          }));
-          setCart(sanitized);
-        }
-        if (typeof parsed.customerPhone === "string") setCustomerPhone(parsed.customerPhone);
-        if (typeof parsed.customerName === "string") setCustomerName(parsed.customerName);
-      }
-    } catch {}
-  }, [DRAFT_STORAGE_KEY, initialItems]);
+  // Derived active space fields (preserves exact interface for existing UI & totals)
+  const cart = activeSpace.items;
+  const customerPhone = activeSpace.customerPhone;
+  const customerName = activeSpace.customerName;
+  const selectedStaffId = activeSpace.staffId || defaultStaffId;
+  const discountType = activeSpace.discountType;
+  const discountValue = activeSpace.discountValue;
+  const paymentMethod = activeSpace.paymentMethod;
+  const cashReceived = cashReceivedBySpace[activeSpace.id] || "";
+  const existingCustomerFound = Boolean(existingCustomerFoundBySpace[activeSpace.id]);
 
-  // ─── 2. Auto-save draft on changes ──────────────────────────────────────────
+  // ─── Background Debounced DB Sync per Space ─────────────────────────────────
+  const flushSpaceSync = useCallback((spaceId: string) => {
+    const existingTimer = syncTimersRef.current.get(spaceId);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+      syncTimersRef.current.delete(spaceId);
+    }
+
+    const space = latestSpacesRef.current.find((s) => s.id === spaceId);
+    if (!space || space.id === "default") return;
+
+    void syncBillingSpaceDraftAction({
+      spaceId: space.id,
+      customerName: space.customerName,
+      customerPhone: space.customerPhone,
+      staffId: space.staffId || null,
+      discountType: space.discountType,
+      discountValue: Number(space.discountValue) || 0,
+      paymentMethod: space.paymentMethod,
+      items: space.items.map((line) => ({
+        itemId: line.itemId || null,
+        name: line.name,
+        unitPrice: line.unitPrice,
+        quantity: line.quantity,
+        unitLabel: line.unitLabel || null,
+        hsnSacCode: line.hsnSacCode || null,
+        taxTreatment: line.taxTreatment,
+        gstRate: line.gstRate,
+        priceType: line.priceType,
+      })),
+    }).catch((err) => {
+      console.error("[SPACE_SYNC_ERROR]", err);
+    });
+  }, []);
+
+  const scheduleSpaceSync = useCallback(
+    (spaceId: string) => {
+      if (!spaceId || spaceId === "default") return;
+      const existingTimer = syncTimersRef.current.get(spaceId);
+      if (existingTimer) {
+        clearTimeout(existingTimer);
+      }
+      const timer = setTimeout(() => {
+        syncTimersRef.current.delete(spaceId);
+        flushSpaceSync(spaceId);
+      }, 250);
+      syncTimersRef.current.set(spaceId, timer);
+    },
+    [flushSpaceSync]
+  );
+
+  // Flush any pending space syncs on unmount
+  useEffect(() => {
+    const timers = syncTimersRef.current;
+    return () => {
+      const pendingIds = Array.from(timers.keys());
+      for (const id of pendingIds) {
+        flushSpaceSync(id);
+      }
+    };
+  }, [flushSpaceSync]);
+
+  // Helper to update a specific space (defaults to activeSpace.id)
+  const updateSpaceById = useCallback(
+    (spaceId: string, updater: (prev: BillingSpaceData) => BillingSpaceData, shouldSync = true) => {
+      checkoutIdempotencyBySpaceRef.current[spaceId] = null;
+      try {
+        sessionStorage.removeItem(`pos_active_checkout_key_${spaceId}`);
+      } catch {}
+
+      setSpaces((prev) =>
+        prev.map((sp) => (sp.id === spaceId ? updater(sp) : sp))
+      );
+
+      if (shouldSync) {
+        scheduleSpaceSync(spaceId);
+      }
+    },
+    [scheduleSpaceSync]
+  );
+
+  // Restore last active space & migrate legacy localStorage draft (once)
   useEffect(() => {
     try {
-      if (cart.length > 0 || customerPhone || customerName) {
-        localStorage.setItem(
-          DRAFT_STORAGE_KEY,
-          JSON.stringify({
-            cart,
-            customerPhone,
-            customerName,
-          })
-        );
+      const savedActiveId = localStorage.getItem(ACTIVE_SPACE_STORAGE_KEY);
+      if (savedActiveId && latestSpacesRef.current.some((s) => s.id === savedActiveId)) {
+        setActiveSpaceId(savedActiveId);
+      }
+
+      const legacySaved = localStorage.getItem(DRAFT_STORAGE_KEY);
+      if (legacySaved) {
+        localStorage.removeItem(DRAFT_STORAGE_KEY);
+        const parsed = JSON.parse(legacySaved);
+        const firstSpace = latestSpacesRef.current[0];
+        if (
+          firstSpace &&
+          firstSpace.items.length === 0 &&
+          !firstSpace.customerName &&
+          !firstSpace.customerPhone &&
+          (Array.isArray(parsed.cart) && parsed.cart.length > 0 || parsed.customerName || parsed.customerPhone)
+        ) {
+          const validIds = new Set(initialItems.map((it) => it.id));
+          const migratedItems: CartLine[] = Array.isArray(parsed.cart)
+            ? parsed.cart.map((line: any) => ({
+                tempId: line.tempId || "tmp_" + Math.random().toString(36).substring(2, 7),
+                itemId: line.itemId && validIds.has(line.itemId) ? line.itemId : null,
+                name: line.name || "Item",
+                unitPrice: Number(line.unitPrice) || 0,
+                quantity: Number(line.quantity) || 1,
+                unitLabel: line.unitLabel || "",
+                taxTreatment: (line.taxTreatment || "TAXABLE") as TaxTreatment,
+                gstRate: Number(line.gstRate !== undefined ? line.gstRate : 18),
+                priceType: (line.priceType || "EXCLUSIVE") as PriceType,
+                hsnSacCode: line.hsnSacCode || null,
+              }))
+            : [];
+          updateSpaceById(firstSpace.id, (sp) => ({
+            ...sp,
+            items: migratedItems,
+            customerPhone: typeof parsed.customerPhone === "string" ? parsed.customerPhone : "",
+            customerName: typeof parsed.customerName === "string" ? parsed.customerName : "",
+          }));
+        }
       }
     } catch {}
-  }, [cart, customerPhone, customerName, DRAFT_STORAGE_KEY]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Ensure default staff is assigned on spaces missing staffId when staffList updates
+  useEffect(() => {
+    if (!defaultStaffId) return;
+    setSpaces((prev) => {
+      let changed = false;
+      const next = prev.map((sp) => {
+        if (!sp.staffId) {
+          changed = true;
+          return { ...sp, staffId: defaultStaffId };
+        }
+        return sp;
+      });
+      return changed ? next : prev;
+    });
+  }, [defaultStaffId]);
+
+  // Focus & select rename input when rename modal opens
+  useEffect(() => {
+    if (editingSpace) {
+      const id = setTimeout(() => {
+        renameInputRef.current?.focus();
+        renameInputRef.current?.select();
+      }, 20);
+      return () => clearTimeout(id);
+    }
+  }, [editingSpace]);
+
+  // Switch active billing space (instant in-memory switch, flushes previous space in background)
+  const selectSpace = (targetSpaceId: string) => {
+    if (targetSpaceId === activeSpace.id) return;
+    if (syncTimersRef.current.has(activeSpace.id)) {
+      flushSpaceSync(activeSpace.id);
+    }
+    setShowTaxBreakdownModal(false);
+    setShowClearBillModal(false);
+    setSubmitError(null);
+    setRecentlyAddedId(null);
+    setIsSearchingCustomer(false);
+    setActiveSpaceId(targetSpaceId);
+    try {
+      localStorage.setItem(ACTIVE_SPACE_STORAGE_KEY, targetSpaceId);
+    } catch {}
+  };
+
+  // Create a new billing space (up to MAX_BILLING_SPACES = 8)
+  const handleCreateSpace = async () => {
+    if (spaces.length >= MAX_BILLING_SPACES || isSpaceMutating) return;
+    setIsSpaceMutating(true);
+    setSubmitError(null);
+
+    try {
+      const res = await createBillingSpaceAction();
+      if (!res.success || !res.space) {
+        if (
+          res.error?.toLowerCase().includes("expired") ||
+          res.error?.toLowerCase().includes("subscription") ||
+          res.error?.toLowerCase().includes("suspended")
+        ) {
+          setShowExpiredPopup(true);
+        } else {
+          setSubmitError(res.error || "Could not create billing space.");
+        }
+        return;
+      }
+
+      if (syncTimersRef.current.has(activeSpace.id)) {
+        flushSpaceSync(activeSpace.id);
+      }
+
+      const newSpace: BillingSpaceData = {
+        ...res.space,
+        staffId: res.space.staffId || defaultStaffId,
+      };
+      setSpaces((prev) => [...prev, newSpace]);
+      setActiveSpaceId(newSpace.id);
+      setShowTaxBreakdownModal(false);
+      setShowClearBillModal(false);
+      setRecentlyAddedId(null);
+      try {
+        localStorage.setItem(ACTIVE_SPACE_STORAGE_KEY, newSpace.id);
+      } catch {}
+
+      // Smoothly scroll new space tab into view
+      setTimeout(() => {
+        [desktopSpacesListRef.current, mobileSpacesListRef.current].forEach((container) => {
+          const el = container?.querySelector<HTMLElement>(`[data-space-id="${newSpace.id}"]`);
+          el?.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
+        });
+      }, 30);
+    } catch {
+      setSubmitError("Failed to create billing space. Please try again.");
+    } finally {
+      setIsSpaceMutating(false);
+    }
+  };
+
+  const openRenameModal = (space: BillingSpaceData) => {
+    setEditingSpace(space);
+    setRenameValue(space.name);
+    setRenameError(null);
+  };
+
+  const handleRenameSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSpace || isSpaceMutating) return;
+
+    const trimmed = renameValue.trim();
+    if (!trimmed) {
+      setRenameError("Please enter a space name.");
+      return;
+    }
+    if (trimmed.length > MAX_BILLING_SPACE_NAME_LENGTH) {
+      setRenameError(`Name must be ${MAX_BILLING_SPACE_NAME_LENGTH} characters or less.`);
+      return;
+    }
+
+    const targetId = editingSpace.id;
+    setIsSpaceMutating(true);
+    setRenameError(null);
+
+    try {
+      const res = await renameBillingSpaceAction(targetId, trimmed);
+      if (!res.success) {
+        setRenameError(res.error || "Failed to rename space.");
+        return;
+      }
+      setSpaces((prev) =>
+        prev.map((sp) => (sp.id === targetId ? { ...sp, name: res.name || trimmed } : sp))
+      );
+      setEditingSpace(null);
+    } catch {
+      setRenameError("Failed to rename space. Please try again.");
+    } finally {
+      setIsSpaceMutating(false);
+    }
+  };
+
+  const executeDeleteSpace = async (space: BillingSpaceData) => {
+    if (space.isDefault || spaces.length <= 1 || isSpaceMutating) return;
+    setIsSpaceMutating(true);
+    setSubmitError(null);
+
+    const existingTimer = syncTimersRef.current.get(space.id);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+      syncTimersRef.current.delete(space.id);
+    }
+
+    try {
+      const res = await deleteBillingSpaceAction(space.id);
+      if (!res.success) {
+        setSubmitError(res.error || "Failed to delete billing space.");
+        return;
+      }
+
+      const currentIndex = spaces.findIndex((s) => s.id === space.id);
+      const remaining = spaces.filter((s) => s.id !== space.id);
+      setSpaces(remaining);
+
+      if (activeSpace.id === space.id && remaining.length > 0) {
+        const fallback = remaining[Math.max(0, currentIndex - 1)] || remaining[0];
+        setActiveSpaceId(fallback.id);
+        try {
+          localStorage.setItem(ACTIVE_SPACE_STORAGE_KEY, fallback.id);
+        } catch {}
+      }
+
+      setCashReceivedBySpace((prev) => {
+        const copy = { ...prev };
+        delete copy[space.id];
+        return copy;
+      });
+      setExistingCustomerFoundBySpace((prev) => {
+        const copy = { ...prev };
+        delete copy[space.id];
+        return copy;
+      });
+      setDeletingSpace(null);
+      setEditingSpace(null);
+    } catch {
+      setSubmitError("Failed to delete billing space.");
+    } finally {
+      setIsSpaceMutating(false);
+    }
+  };
+
+  const requestDeleteSpace = (space: BillingSpaceData) => {
+    if (space.isDefault || spaces.length <= 1) return;
+    const hasDraftContent =
+      space.items.length > 0 ||
+      space.customerPhone.trim().length > 0 ||
+      space.customerName.trim().length > 0 ||
+      space.discountType !== null;
+    if (hasDraftContent) {
+      setEditingSpace(null);
+      setDeletingSpace(space);
+    } else {
+      void executeDeleteSpace(space);
+    }
+  };
 
   // Categories count
   const categoryCounts = useMemo(() => {
@@ -218,7 +556,7 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
     });
   }, [initialItems, searchQuery, selectedCategory]);
 
-  // Live Cart Calculations with Centralized GST Engine
+  // Live Cart Calculations with Centralized GST Engine (for active space)
   const totals = useMemo(() => {
     return calculateBillTotals({
       items: cart.map((c) => ({
@@ -240,27 +578,33 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
     });
   }, [cart, discountType, discountValue, business]);
 
-  // Add catalog item to cart
+  // Add catalog item to active space's cart
   const addToCart = (item: Item) => {
+    const targetSpaceId = activeSpace.id;
     let affectedTempId = "";
+    const existingLine = activeSpace.items.find((l) => l.itemId === item.id);
+    if (existingLine) {
+      affectedTempId = existingLine.tempId;
+    } else {
+      affectedTempId = "tmp_" + Date.now() + "_" + Math.random().toString(36).substring(2, 7);
+    }
 
-    setCart((prev) => {
-      const existingIndex = prev.findIndex((l) => l.itemId === item.id);
+    updateSpaceById(targetSpaceId, (sp) => {
+      const existingIndex = sp.items.findIndex((l) => l.itemId === item.id);
       if (existingIndex > -1) {
-        affectedTempId = prev[existingIndex].tempId;
-        const copy = [...prev];
+        const copy = [...sp.items];
         copy[existingIndex] = {
           ...copy[existingIndex],
           quantity: copy[existingIndex].quantity + 1,
         };
-        return copy;
-      } else {
-        const newTempId = "tmp_" + Date.now() + "_" + Math.random().toString(36).substring(2, 7);
-        affectedTempId = newTempId;
-        return [
-          ...prev,
+        return { ...sp, items: copy };
+      }
+      return {
+        ...sp,
+        items: [
+          ...sp.items,
           {
-            tempId: newTempId,
+            tempId: affectedTempId,
             itemId: item.id,
             name: item.name,
             unitPrice: item.unitPrice,
@@ -271,8 +615,8 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
             priceType: item.priceType || "EXCLUSIVE",
             hsnSacCode: item.hsnSacCode || null,
           },
-        ];
-      }
+        ],
+      };
     });
 
     if (affectedTempId) {
@@ -282,8 +626,10 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
   };
 
   const updateQuantity = (tempId: string, delta: number) => {
-    setCart((prev) =>
-      prev
+    const targetSpaceId = activeSpace.id;
+    updateSpaceById(targetSpaceId, (sp) => ({
+      ...sp,
+      items: sp.items
         .map((line) => {
           if (line.tempId === tempId) {
             const nextQty = line.quantity + delta;
@@ -291,58 +637,87 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
           }
           return line;
         })
-        .filter(Boolean) as CartLine[]
-    );
+        .filter(Boolean) as CartLine[],
+    }));
   };
 
   const removeFromCart = (tempId: string) => {
-    setCart((prev) => prev.filter((line) => line.tempId !== tempId));
+    const targetSpaceId = activeSpace.id;
+    updateSpaceById(targetSpaceId, (sp) => ({
+      ...sp,
+      items: sp.items.filter((line) => line.tempId !== tempId),
+    }));
   };
 
+  // Clear ONLY the active space (never affects other spaces)
   const clearCart = () => {
-    setCart([]);
-    setCustomerPhone("");
-    setCustomerName("");
-    setExistingCustomerFound(false);
-    setDiscountType(null);
-    setDiscountValue("0");
-    setCashReceived("");
+    const targetSpaceId = activeSpace.id;
+    const existingTimer = syncTimersRef.current.get(targetSpaceId);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+      syncTimersRef.current.delete(targetSpaceId);
+    }
+
+    updateSpaceById(
+      targetSpaceId,
+      (sp) => ({
+        ...sp,
+        items: [],
+        customerPhone: "",
+        customerName: "",
+        staffId: defaultStaffId,
+        discountType: null,
+        discountValue: "0",
+        paymentMethod: "CASH",
+      }),
+      false
+    );
+    setCashReceivedBySpace((prev) => ({ ...prev, [targetSpaceId]: "" }));
+    setExistingCustomerFoundBySpace((prev) => ({ ...prev, [targetSpaceId]: false }));
     setShowClearBillModal(false);
     setSubmitError(null);
-    try {
-      localStorage.removeItem(DRAFT_STORAGE_KEY);
-    } catch {}
+
+    if (targetSpaceId !== "default") {
+      void clearBillingSpaceAction(targetSpaceId).catch((err) => {
+        console.error("[CLEAR_SPACE_ERROR]", err);
+      });
+    }
   };
 
   const requestClearCart = () => {
-    if (cart.length > 0 || customerPhone || customerName) setShowClearBillModal(true);
+    if (cart.length > 0 || customerPhone || customerName || discountType !== null) {
+      setShowClearBillModal(true);
+    }
   };
 
-  // Auto-lookup phone
+  // Auto-lookup phone scoped to the space where typing began
   const handlePhoneChange = async (val: string) => {
-    setCustomerPhone(val);
+    const targetSpaceId = activeSpace.id;
+    updateSpaceById(targetSpaceId, (sp) => ({ ...sp, customerPhone: val }));
+
     const cleaned = val.replace(/[^0-9]/g, "");
     if (cleaned.length >= 10) {
       setIsSearchingCustomer(true);
       try {
         const res = await lookupCustomerPhoneAction(val);
         if (res.found && res.customer) {
-          setCustomerName(res.customer.name);
-          setExistingCustomerFound(true);
+          const foundName = res.customer.name;
+          updateSpaceById(targetSpaceId, (sp) => ({ ...sp, customerName: foundName }));
+          setExistingCustomerFoundBySpace((prev) => ({ ...prev, [targetSpaceId]: true }));
         } else {
-          setExistingCustomerFound(false);
+          setExistingCustomerFoundBySpace((prev) => ({ ...prev, [targetSpaceId]: false }));
         }
       } catch {
-        setExistingCustomerFound(false);
+        setExistingCustomerFoundBySpace((prev) => ({ ...prev, [targetSpaceId]: false }));
       } finally {
         setIsSearchingCustomer(false);
       }
     } else {
-      setExistingCustomerFound(false);
+      setExistingCustomerFoundBySpace((prev) => ({ ...prev, [targetSpaceId]: false }));
     }
   };
 
-  // Add one-time custom item with GST config
+  // Add one-time custom item with GST config to active space
   const handleAddCustomItem = (e: React.FormEvent) => {
     e.preventDefault();
     if (!customName.trim() || Number(customPrice) < 0) return;
@@ -353,21 +728,24 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
         : customGstRate
       : 0;
 
-    setCart((prev) => [
-      ...prev,
-      {
-        tempId: "tmp_" + Date.now() + "_" + Math.random().toString(36).substring(2, 7),
-        itemId: null,
-        name: customName.trim(),
-        unitPrice: Number(customPrice) || 0,
-        quantity: Math.max(1, Number(customQty) || 1),
-        unitLabel: customUnit.trim() || undefined,
-        taxTreatment: customApplyGst ? customTaxTreatment : "EXEMPT",
-        gstRate: rate,
-        priceType: customPriceType,
-        hsnSacCode: customHsn.trim() || null,
-      },
-    ]);
+    const targetSpaceId = activeSpace.id;
+    const newLine: CartLine = {
+      tempId: "tmp_" + Date.now() + "_" + Math.random().toString(36).substring(2, 7),
+      itemId: null,
+      name: customName.trim(),
+      unitPrice: Number(customPrice) || 0,
+      quantity: Math.max(1, Number(customQty) || 1),
+      unitLabel: customUnit.trim() || undefined,
+      taxTreatment: customApplyGst ? customTaxTreatment : "EXEMPT",
+      gstRate: rate,
+      priceType: customPriceType,
+      hsnSacCode: customHsn.trim() || null,
+    };
+
+    updateSpaceById(targetSpaceId, (sp) => ({
+      ...sp,
+      items: [...sp.items, newLine],
+    }));
 
     setCustomName("");
     setCustomPrice("");
@@ -378,37 +756,50 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
     setShowCustomModal(false);
   };
 
-  // Complete Bill Submission
+  // Complete Bill Submission for active space
   const handleCompleteBill = () => {
-    if (cart.length === 0) {
+    const targetSpace = activeSpace;
+    const targetSpaceId = targetSpace.id;
+
+    if (targetSpace.items.length === 0) {
       setSubmitError("Please add at least one item to complete the bill.");
       return;
     }
 
     setSubmitError(null);
 
-    const currentStaff = staffList?.find((s) => s.id === selectedStaffId) || defaultStaff;
+    // Cancel any pending debounced sync so it doesn't race with checkout reset
+    const existingTimer = syncTimersRef.current.get(targetSpaceId);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+      syncTimersRef.current.delete(targetSpaceId);
+    }
 
-    // Generate or maintain stable idempotency key across retries and browser reloads
-    if (!checkoutIdempotencyRef.current) {
+    const currentStaff =
+      staffList?.find((s) => s.id === targetSpace.staffId) || defaultStaff;
+
+    const storageKey = `pos_active_checkout_key_${targetSpaceId}`;
+    if (!checkoutIdempotencyBySpaceRef.current[targetSpaceId]) {
       try {
-        const stored = sessionStorage.getItem("pos_active_checkout_key");
+        const stored = sessionStorage.getItem(storageKey);
         if (stored) {
-          checkoutIdempotencyRef.current = stored;
+          checkoutIdempotencyBySpaceRef.current[targetSpaceId] = stored;
         } else {
           const newKey = "pos_" + Math.random().toString(36).substring(2, 10) + Date.now().toString(36);
-          checkoutIdempotencyRef.current = newKey;
-          sessionStorage.setItem("pos_active_checkout_key", newKey);
+          checkoutIdempotencyBySpaceRef.current[targetSpaceId] = newKey;
+          sessionStorage.setItem(storageKey, newKey);
         }
       } catch {
-        checkoutIdempotencyRef.current = "pos_" + Math.random().toString(36).substring(2, 10) + Date.now().toString(36);
+        checkoutIdempotencyBySpaceRef.current[targetSpaceId] =
+          "pos_" + Math.random().toString(36).substring(2, 10) + Date.now().toString(36);
       }
     }
 
     startTransition(async () => {
       const res = await completeBillAction({
-        idempotencyKey: checkoutIdempotencyRef.current || undefined,
-        items: cart.map((c) => ({
+        idempotencyKey: checkoutIdempotencyBySpaceRef.current[targetSpaceId] || undefined,
+        spaceId: targetSpaceId !== "default" ? targetSpaceId : undefined,
+        items: targetSpace.items.map((c) => ({
           itemId: c.itemId,
           name: c.name,
           unitPrice: c.unitPrice,
@@ -419,15 +810,15 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
           gstRate: c.gstRate,
           priceType: c.priceType,
         })),
-        customerName: customerName.trim() || undefined,
-        customerPhone: customerPhone.trim() || undefined,
+        customerName: targetSpace.customerName.trim() || undefined,
+        customerPhone: targetSpace.customerPhone.trim() || undefined,
         staffId: currentStaff?.id || undefined,
         staffName: currentStaff?.name || undefined,
         placeOfSupplyState: business.state || undefined,
-        discountType,
-        discountValue: Number(discountValue) || 0,
+        discountType: targetSpace.discountType,
+        discountValue: Number(targetSpace.discountValue) || 0,
         paymentStatus: "PAID",
-        paymentMethod,
+        paymentMethod: targetSpace.paymentMethod,
       });
 
       if (!res.success) {
@@ -441,15 +832,31 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
           setSubmitError(res.error || "Failed to complete bill. Please check values.");
         }
       } else if (res.billId) {
-        checkoutIdempotencyRef.current = null;
+        checkoutIdempotencyBySpaceRef.current[targetSpaceId] = null;
         try {
-          sessionStorage.removeItem("pos_active_checkout_key");
+          sessionStorage.removeItem(storageKey);
           localStorage.removeItem(DRAFT_STORAGE_KEY);
         } catch {}
-        setCart([]);
-        setCashReceived("");
-        setCustomerPhone("");
-        setCustomerName("");
+
+        // Reset ONLY the completed space locally, keeping other spaces intact
+        setSpaces((prev) =>
+          prev.map((sp) =>
+            sp.id === targetSpaceId
+              ? {
+                  ...sp,
+                  items: [],
+                  customerPhone: "",
+                  customerName: "",
+                  staffId: defaultStaffId,
+                  discountType: null,
+                  discountValue: "0",
+                  paymentMethod: "CASH",
+                }
+              : sp
+          )
+        );
+        setCashReceivedBySpace((prev) => ({ ...prev, [targetSpaceId]: "" }));
+        setExistingCustomerFoundBySpace((prev) => ({ ...prev, [targetSpaceId]: false }));
         router.push(`/app/bills/${res.billId}${res.shareToken ? `?token=${res.shareToken}` : ""}`);
       }
     });
@@ -492,16 +899,133 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
     isCompositionOrUnregistered,
   ]);
 
+  // ─── Billing Spaces Strip (up to 8 concurrent spaces) ──────────────────────
+  const renderSpacesBar = (mode: "desktop" | "mobile") => {
+    const listRef = mode === "desktop" ? desktopSpacesListRef : mobileSpacesListRef;
+    const canAddSpace = spaces.length < MAX_BILLING_SPACES;
+
+    return (
+      <div className="flex min-w-0 items-center gap-1.5">
+        <div
+          ref={listRef}
+          role="tablist"
+          aria-label="Billing spaces"
+          className="no-scrollbar flex min-w-0 items-center gap-1.5 overflow-x-auto scroll-smooth py-0.5"
+        >
+          {spaces.map((sp) => {
+            const isActive = sp.id === activeSpace.id;
+            const spaceQtyCount = sp.items.reduce((acc, it) => acc + it.quantity, 0);
+            const hasItems = spaceQtyCount > 0;
+            const canDelete = !sp.isDefault && spaces.length > 1;
+
+            return (
+              <div
+                key={sp.id}
+                data-space-id={sp.id}
+                role="presentation"
+                className={`inline-flex h-7 shrink-0 items-center rounded-full border transition-all ${
+                  isActive
+                    ? "border-blue-700 bg-blue-600 text-white shadow-[0_2px_8px_rgba(37,99,235,0.22)]"
+                    : hasItems
+                    ? "border-violet-300 bg-violet-50 text-violet-900 hover:border-violet-400 hover:bg-violet-100/80"
+                    : "border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50"
+                }`}
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => selectSpace(sp.id)}
+                  title={sp.name}
+                  className={`inline-flex h-full items-center gap-1.5 cursor-pointer whitespace-nowrap text-[0.6875rem] font-semibold ${
+                    isActive ? "pl-2.5 pr-1 text-white" : "px-2.5"
+                  }`}
+                >
+                  <span className="max-w-[6.5rem] truncate sm:max-w-[7.5rem]">{sp.name}</span>
+                  {hasItems && (
+                    <span
+                      className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[0.625rem] font-bold leading-none tabular-nums shadow-xs ${
+                        isActive
+                          ? "bg-white text-slate-950"
+                          : "bg-violet-700 text-white"
+                      }`}
+                    >
+                      {spaceQtyCount}
+                    </span>
+                  )}
+                </button>
+
+                {isActive && (
+                  <div className="flex items-center pr-1 gap-0.5">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openRenameModal(sp);
+                      }}
+                      title={`Rename ${sp.name}`}
+                      aria-label={`Rename space ${sp.name}`}
+                      className="flex h-5 w-5 items-center justify-center rounded-full text-blue-100 transition-colors hover:bg-white/20 hover:text-white cursor-pointer"
+                    >
+                      <Pencil className="h-2.5 w-2.5" />
+                    </button>
+                    {canDelete && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          requestDeleteSpace(sp);
+                        }}
+                        title={`Delete ${sp.name}`}
+                        aria-label={`Delete space ${sp.name}`}
+                        className="flex h-5 w-5 items-center justify-center rounded-full text-blue-100 transition-colors hover:bg-red-500 hover:text-white cursor-pointer"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {canAddSpace ? (
+          <button
+            type="button"
+            disabled={isSpaceMutating}
+            onClick={handleCreateSpace}
+            title={`Add billing space (${spaces.length}/${MAX_BILLING_SPACES})`}
+            aria-label="Add new billing space"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-dashed border-slate-400 bg-white text-slate-700 transition-colors hover:border-blue-600 hover:bg-blue-50 hover:text-blue-700 disabled:opacity-50 cursor-pointer"
+          >
+            {isSpaceMutating ? <AppLoader size="xs" decorative /> : <Plus className="h-3.5 w-3.5" />}
+          </button>
+        ) : (
+          <span
+            className="inline-flex h-7 shrink-0 items-center rounded-full border border-slate-200 bg-slate-100 px-2 text-[0.625rem] font-semibold text-slate-500 tabular-nums"
+            title="Maximum 8 billing spaces reached"
+          >
+            8/8
+          </span>
+        )}
+      </div>
+    );
+  };
+
   // ─── Item Catalog Panel ─────────────────────────────────────────────────────
   const renderItemsPanel = () => (
     <div className="flex flex-col h-full min-h-0 overflow-hidden bg-white md:bg-[#fbfaf7]">
       {/* Search + Custom */}
       <div className="billing-items-toolbar px-[1rem] py-[0.625rem] md:px-[1.25rem] md:py-[0.625rem] border-b border-[#e8e5dc] space-y-[0.5rem] bg-white shrink-0">
-        <div className="flex items-center justify-between">
-          <div>
+        <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1.5">
+          <div className="shrink-0">
             <h1 className="billing-page-title text-[1.125rem] font-semibold tracking-[-0.025em] text-slate-950">Create a new bill</h1>
           </div>
-          <div className="rounded-full border border-blue-700 bg-blue-600 px-[0.625rem] py-[0.25rem] text-[0.6875rem] font-semibold text-white shadow-sm">
+          <div className="order-3 hidden w-full min-w-0 md:block lg:order-2 lg:w-auto lg:flex-1">
+            {renderSpacesBar("desktop")}
+          </div>
+          <div className="order-2 shrink-0 rounded-full border border-blue-700 bg-blue-600 px-[0.625rem] py-[0.25rem] text-[0.6875rem] font-semibold text-white shadow-sm lg:order-3">
             {filteredItems.length} items
           </div>
         </div>
@@ -648,13 +1172,22 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
               <User className="h-3.5 w-3.5" />
             </span>
             <span className="whitespace-nowrap text-[0.8125rem] font-semibold text-slate-800">Customer details</span>
+            <span
+              className="inline-flex max-w-[6.5rem] items-center truncate rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[0.625rem] font-bold text-blue-700"
+              title={`Active space: ${activeSpace.name}`}
+            >
+              {activeSpace.name}
+            </span>
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-1">
             {staffList && staffList.length > 0 && (
               <span className="billing-staff-select relative inline-flex shrink-0">
                 <select
                   value={selectedStaffId}
-                  onChange={(e) => setSelectedStaffId(e.target.value)}
+                  onChange={(e) => {
+                    const nextStaffId = e.target.value;
+                    updateSpaceById(activeSpace.id, (sp) => ({ ...sp, staffId: nextStaffId }));
+                  }}
                   className="h-7 w-[clamp(8rem,38vw,12rem)] appearance-none rounded-lg border border-slate-300 bg-white pl-2 pr-6 text-[0.625rem] font-semibold text-slate-700 shadow-sm transition-colors hover:border-slate-400 focus:border-blue-600 focus:outline-none focus:ring-[0.1875rem] focus:ring-blue-500/15 cursor-pointer sm:w-44 md:w-48"
                   aria-label="Assign staff"
                 >
@@ -665,13 +1198,13 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
                 <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" aria-hidden="true" />
               </span>
             )}
-            {(cart.length > 0 || customerPhone || customerName) && (
+            {(cart.length > 0 || customerPhone || customerName || discountType !== null) && (
               <button
                 type="button"
                 onClick={requestClearCart}
                 className="inline-flex h-7 items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-2 text-[0.625rem] font-semibold text-slate-600 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-600 cursor-pointer whitespace-nowrap"
-                title="Clear entire bill"
-                aria-label="Clear entire bill"
+                title={`Clear bill for space ${activeSpace.name}`}
+                aria-label={`Clear bill for space ${activeSpace.name}`}
               >
                 <RotateCcw className="h-3 w-3" />
                 <span>Clear</span>
@@ -708,7 +1241,10 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
               placeholder="Customer name"
               value={customerName}
               autoComplete="off"
-              onChange={(e) => setCustomerName(e.target.value)}
+              onChange={(e) => {
+                const nextName = e.target.value;
+                updateSpaceById(activeSpace.id, (sp) => ({ ...sp, customerName: nextName }));
+              }}
               className="billing-customer-input h-9 w-full min-w-0 pl-8 pr-2.5 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-[0.1875rem] focus:ring-blue-500/15 focus:border-[#2563eb] transition-colors"
             />
           </div>
@@ -844,8 +1380,11 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
                   type="button"
                   aria-pressed={discountType === null}
                   onClick={() => {
-                    setDiscountType(null);
-                    setDiscountValue("0");
+                    updateSpaceById(activeSpace.id, (sp) => ({
+                      ...sp,
+                      discountType: null,
+                      discountValue: "0",
+                    }));
                   }}
                   className={`h-6 rounded px-1.5 text-[0.5625rem] font-semibold transition-colors cursor-pointer ${
                     discountType === null ? "bg-white text-slate-800 shadow-sm" : "text-slate-500 hover:text-slate-700"
@@ -857,8 +1396,11 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
                   type="button"
                   aria-pressed={discountType === "FIXED"}
                   onClick={() => {
-                    setDiscountType("FIXED");
-                    if (discountValue === "0") setDiscountValue("10");
+                    updateSpaceById(activeSpace.id, (sp) => ({
+                      ...sp,
+                      discountType: "FIXED",
+                      discountValue: sp.discountValue === "0" ? "10" : sp.discountValue,
+                    }));
                   }}
                   className={`h-6 rounded px-1.5 text-[0.5625rem] font-semibold transition-colors cursor-pointer ${
                     discountType === "FIXED" ? "bg-white text-blue-700 shadow-sm" : "text-slate-500 hover:text-slate-700"
@@ -870,8 +1412,11 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
                   type="button"
                   aria-pressed={discountType === "PERCENTAGE"}
                   onClick={() => {
-                    setDiscountType("PERCENTAGE");
-                    if (discountValue === "0") setDiscountValue("5");
+                    updateSpaceById(activeSpace.id, (sp) => ({
+                      ...sp,
+                      discountType: "PERCENTAGE",
+                      discountValue: sp.discountValue === "0" ? "5" : sp.discountValue,
+                    }));
                   }}
                   className={`h-6 rounded px-1.5 text-[0.5625rem] font-semibold transition-colors cursor-pointer ${
                     discountType === "PERCENTAGE" ? "bg-white text-blue-700 shadow-sm" : "text-slate-500 hover:text-slate-700"
@@ -887,7 +1432,10 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
                   step="any"
                   value={discountValue}
                   aria-label={discountType === "FIXED" ? "Discount amount in rupees" : "Discount percentage"}
-                  onChange={(e) => setDiscountValue(e.target.value)}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    updateSpaceById(activeSpace.id, (sp) => ({ ...sp, discountValue: nextVal }));
+                  }}
                   className="h-7 w-12 rounded-md border border-slate-200 bg-slate-50 px-1.5 text-right text-[0.6875rem] font-semibold tabular-nums text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
                 />
               )}
@@ -945,8 +1493,11 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
                 type="button"
                 aria-pressed={paymentMethod === method}
                 onClick={() => {
-                  setPaymentMethod(method);
-                  if (method !== "CASH") setCashReceived("");
+                  const targetSpaceId = activeSpace.id;
+                  updateSpaceById(targetSpaceId, (sp) => ({ ...sp, paymentMethod: method }));
+                  if (method !== "CASH") {
+                    setCashReceivedBySpace((prev) => ({ ...prev, [targetSpaceId]: "" }));
+                  }
                 }}
                 className={`flex h-7 min-w-0 items-center justify-center gap-1 rounded-md border px-0.5 text-[0.5625rem] font-semibold transition-colors cursor-pointer ${
                   paymentMethod === method
@@ -972,7 +1523,11 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
                   step="0.01"
                   inputMode="decimal"
                   value={cashReceived}
-                  onChange={(event) => setCashReceived(event.target.value)}
+                  onChange={(event) => {
+                    const nextVal = event.target.value;
+                    const targetSpaceId = activeSpace.id;
+                    setCashReceivedBySpace((prev) => ({ ...prev, [targetSpaceId]: nextVal }));
+                  }}
                   aria-label="Cash received from customer"
                   placeholder="0.00"
                   className="h-full w-full min-w-0 border-0 bg-transparent p-0 text-right text-xs font-semibold tabular-nums text-slate-900 outline-none focus:ring-0"
@@ -1063,8 +1618,11 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
         </div>
       </div>
 
-      {/* ─── Mobile Layout (<md): Tab switcher ─────────── */}
+      {/* ─── Mobile Layout (<md): Spaces strip + Tab switcher ─────────── */}
       <div className="md:hidden flex flex-col h-full min-h-0 overflow-hidden">
+        <div className="bg-[#fbfaf7] border-b border-slate-200 px-2.5 py-1.5 shrink-0">
+          {renderSpacesBar("mobile")}
+        </div>
         <div className="flex bg-white border-b border-slate-200 shrink-0">
           <button
             type="button"
@@ -1124,31 +1682,148 @@ export function BillingWorkspace({ business, initialItems, categories, staffList
 
       {showClearBillModal && (
         <AppModal
-          title="Clear this bill?"
-          subtitle="This will remove the current items and customer details."
+          title={`Clear bill in "${activeSpace.name}"?`}
+          subtitle="Only this billing space will be cleared. Other spaces stay intact."
           onClose={() => setShowClearBillModal(false)}
           size="sm"
         >
           <div className="flex items-start gap-3 rounded-xl border border-amber-100 bg-amber-50/70 p-3">
             <RotateCcw className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
             <p className="text-sm leading-5 text-slate-700">
-              The current bill, discounts, and customer information will be cleared. This cannot be undone.
+              The current items, discounts, and customer details in <span className="font-semibold">{activeSpace.name}</span> will be cleared. This cannot be undone.
             </p>
           </div>
           <div className="mt-5 flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setShowClearBillModal(false)}
-              className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+              className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer"
             >
               Keep bill
             </button>
             <button
               type="button"
               onClick={clearCart}
-              className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-700"
+              className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-700 cursor-pointer"
             >
               Clear bill
+            </button>
+          </div>
+        </AppModal>
+      )}
+
+      {/* ─── Rename Billing Space Modal ─────────────────────────────────────── */}
+      {editingSpace && (
+        <AppModal
+          title="Rename billing space"
+          subtitle="Label this space like Table 1, Seat 5, or Parcel."
+          onClose={() => {
+            if (!isSpaceMutating) setEditingSpace(null);
+          }}
+          size="sm"
+        >
+          <form onSubmit={handleRenameSubmit} className="space-y-4">
+            <div>
+              <label htmlFor="billing-space-name-input" className="mb-1.5 block text-xs font-bold text-slate-700">
+                Space Name
+              </label>
+              <input
+                ref={renameInputRef}
+                id="billing-space-name-input"
+                type="text"
+                maxLength={MAX_BILLING_SPACE_NAME_LENGTH}
+                value={renameValue}
+                onChange={(e) => {
+                  setRenameValue(e.target.value);
+                  if (renameError) setRenameError(null);
+                }}
+                placeholder="e.g., Table 1, Seat 5, Parcel"
+                className="w-full px-3.5 py-2.5 text-sm font-semibold"
+              />
+              <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400">
+                <span>Max {MAX_BILLING_SPACE_NAME_LENGTH} characters</span>
+                <span className="tabular-nums">{renameValue.trim().length}/{MAX_BILLING_SPACE_NAME_LENGTH}</span>
+              </div>
+              {renameError && (
+                <p className="mt-1.5 text-xs font-semibold text-red-600">{renameError}</p>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              {!editingSpace.isDefault && spaces.length > 1 ? (
+                <button
+                  type="button"
+                  disabled={isSpaceMutating}
+                  onClick={() => requestDeleteSpace(editingSpace)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete space
+                </button>
+              ) : (
+                <span className="text-[11px] font-medium text-slate-400">Primary space</span>
+              )}
+
+              <div className="ml-auto flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isSpaceMutating}
+                  onClick={() => setEditingSpace(null)}
+                  className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSpaceMutating || !renameValue.trim()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                >
+                  {isSpaceMutating ? <AppLoader size="xs" tone="current" decorative /> : null}
+                  <span>Save name</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        </AppModal>
+      )}
+
+      {/* ─── Delete Non-Empty Space Confirmation Modal ──────────────────────── */}
+      {deletingSpace && (
+        <AppModal
+          title={`Delete space "${deletingSpace.name}"?`}
+          subtitle="This space currently has an ongoing bill."
+          onClose={() => {
+            if (!isSpaceMutating) setDeletingSpace(null);
+          }}
+          size="sm"
+        >
+          <div className="flex items-start gap-3 rounded-xl border border-red-100 bg-red-50/70 p-3">
+            <Trash2 className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+            <p className="text-sm leading-5 text-slate-700">
+              Deleting <span className="font-semibold">{deletingSpace.name}</span> will discard its{" "}
+              {deletingSpace.items.length > 0
+                ? `${deletingSpace.items.length} line item${deletingSpace.items.length === 1 ? "" : "s"} and `
+                : ""}
+              unsaved bill details. Other spaces will not be affected.
+            </p>
+          </div>
+          <div className="mt-5 flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={isSpaceMutating}
+              onClick={() => setDeletingSpace(null)}
+              className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer"
+            >
+              Keep space
+            </button>
+            <button
+              type="button"
+              disabled={isSpaceMutating}
+              onClick={() => executeDeleteSpace(deletingSpace)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:opacity-50 cursor-pointer"
+            >
+              {isSpaceMutating ? <AppLoader size="xs" tone="current" decorative /> : null}
+              <span>Delete space</span>
             </button>
           </div>
         </AppModal>

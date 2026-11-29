@@ -137,6 +137,18 @@ export async function signupAction(
       );
     `;
 
+    // Seed default primary billing space "1"
+    const defaultSpaceId = "spc_" + crypto.randomBytes(8).toString("hex");
+    await sql`
+      INSERT INTO billing_spaces (
+        id, account_id, name, position, is_default, created_at, updated_at
+      )
+      VALUES (
+        ${defaultSpaceId}, ${accountId}, '1', 1, true, NOW(), NOW()
+      )
+      ON CONFLICT (account_id) WHERE is_default = true DO NOTHING;
+    `;
+
   } catch (err: any) {
     console.error("Signup error:", err);
     return { success: false, error: "Failed to create account. Please try again." };

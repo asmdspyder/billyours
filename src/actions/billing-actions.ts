@@ -22,6 +22,7 @@ export interface CompleteBillInput {
     priceType?: "INCLUSIVE" | "EXCLUSIVE" | null;
   }[];
   idempotencyKey?: string;
+  spaceId?: string;
   customerName?: string;
   customerPhone?: string;
   customerState?: string;
@@ -78,6 +79,7 @@ export async function completeBillAction(input: CompleteBillInput): Promise<Comp
     }
 
     const cleanIdempotencyKey = input.idempotencyKey?.trim() || null;
+    const cleanSpaceId = input.spaceId?.trim() || null;
     const rawPhone = input.customerPhone?.trim() || null;
     const normalizedPhone = normalizePhone(rawPhone);
     const customerState = input.customerState?.trim() || null;
@@ -416,6 +418,26 @@ export async function completeBillAction(input: CompleteBillInput): Promise<Comp
           NOW()
         FROM inserted_bill b
         RETURNING id
+      ),
+      cleared_space_items AS (
+        DELETE FROM billing_space_items
+        WHERE account_id = ${accountId}
+          AND space_id = ${cleanSpaceId}
+          AND EXISTS (SELECT 1 FROM inserted_bill)
+      ),
+      reset_space AS (
+        UPDATE billing_spaces
+        SET
+          customer_name = NULL,
+          customer_phone = NULL,
+          staff_id = NULL,
+          discount_type = NULL,
+          discount_value = 0,
+          payment_method = 'CASH',
+          updated_at = NOW()
+        WHERE id = ${cleanSpaceId}
+          AND account_id = ${accountId}
+          AND EXISTS (SELECT 1 FROM inserted_bill)
       )
       SELECT id, bill_number FROM inserted_bill;
     `;
@@ -428,6 +450,7 @@ export async function completeBillAction(input: CompleteBillInput): Promise<Comp
 
     // 8. Revalidate paths outside of the database write
     revalidatePath("/app/bills");
+    revalidatePath("/app/billing");
     revalidatePath("/app/dashboard");
     revalidatePath("/app/staff");
 

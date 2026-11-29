@@ -403,6 +403,71 @@ export const paidSetupRequests = pgTable(
   ]
 );
 
+// 14. Billing Spaces (Simultaneous active billing tabs/spaces per account, max 8)
+export const billingSpaces = pgTable(
+  "billing_spaces",
+  {
+    id: varchar("id", { length: 64 }).primaryKey(),
+    accountId: varchar("account_id", { length: 64 })
+      .notNull()
+      .references(() => businessAccounts.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 80 }).notNull().default("1"),
+    position: integer("position").notNull().default(1),
+    isDefault: boolean("is_default").notNull().default(false),
+    customerName: varchar("customer_name", { length: 255 }),
+    customerPhone: varchar("customer_phone", { length: 50 }),
+    staffId: varchar("staff_id", { length: 64 }).references(() => staffMembers.id, {
+      onDelete: "set null",
+    }),
+    discountType: varchar("discount_type", { length: 20 }), // 'FIXED' | 'PERCENTAGE'
+    discountValue: numeric("discount_value", { precision: 12, scale: 2 }).notNull().default("0"),
+    paymentMethod: varchar("payment_method", { length: 20 }).notNull().default("CASH"), // 'CASH' | 'UPI' | 'CARD' | 'OTHER'
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("idx_billing_spaces_account_id").on(table.accountId, table.id),
+    index("idx_billing_spaces_account_pos").on(table.accountId, table.position, table.createdAt),
+  ]
+);
+
+// 15. Billing Space Items (Temporary draft line items per billing space)
+export const billingSpaceItems = pgTable(
+  "billing_space_items",
+  {
+    id: varchar("id", { length: 64 }).primaryKey(),
+    accountId: varchar("account_id", { length: 64 })
+      .notNull()
+      .references(() => businessAccounts.id, { onDelete: "cascade" }),
+    spaceId: varchar("space_id", { length: 64 })
+      .notNull()
+      .references(() => billingSpaces.id, { onDelete: "cascade" }),
+    itemId: varchar("item_id", { length: 64 }).references(() => items.id, {
+      onDelete: "set null",
+    }),
+    itemName: varchar("item_name", { length: 255 }).notNull(),
+    unitPrice: numeric("unit_price", { precision: 12, scale: 2 }).notNull(),
+    quantity: numeric("quantity", { precision: 12, scale: 3 }).notNull().default("1"),
+    unitLabel: varchar("unit_label", { length: 50 }),
+    hsnSacCode: varchar("hsn_sac_code", { length: 20 }),
+    taxTreatment: varchar("tax_treatment", { length: 30 }).notNull().default("TAXABLE"),
+    gstRate: numeric("gst_rate", { precision: 5, scale: 2 }).notNull().default("0"),
+    priceType: varchar("price_type", { length: 20 }).notNull().default("EXCLUSIVE"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("idx_billing_space_items_account_id").on(table.accountId, table.id),
+    index("idx_billing_space_items_account_space").on(
+      table.accountId,
+      table.spaceId,
+      table.sortOrder,
+      table.createdAt
+    ),
+  ]
+);
+
 // Drizzle relations
 export const usersRelations = relations(users, ({ many }) => ({
   memberships: many(accountMemberships),
@@ -433,5 +498,20 @@ export const billItemsRelations = relations(billItems, ({ one }) => ({
   bill: one(bills, {
     fields: [billItems.billId],
     references: [bills.id],
+  }),
+}));
+
+export const billingSpacesRelations = relations(billingSpaces, ({ one, many }) => ({
+  account: one(businessAccounts, {
+    fields: [billingSpaces.accountId],
+    references: [businessAccounts.id],
+  }),
+  items: many(billingSpaceItems),
+}));
+
+export const billingSpaceItemsRelations = relations(billingSpaceItems, ({ one }) => ({
+  space: one(billingSpaces, {
+    fields: [billingSpaceItems.spaceId],
+    references: [billingSpaces.id],
   }),
 }));
