@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { Store, Receipt, ShieldCheck, CheckCircle2, AlertCircle, Building2, HelpCircle } from "lucide-react";
 import { updateBusinessDetailsAction, updateBillPreferencesAction } from "@/actions/settings-actions";
 import { INDIAN_STATES } from "@/lib/billing-calculations";
+import { AppSelect } from "@/components/ui/app-select";
 
 interface SettingsFormProps {
   account: {
@@ -169,17 +170,13 @@ export function SettingsForm({ account, user, subscriptionInfo }: SettingsFormPr
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Registered Business State *
               </label>
-              <select
+              <AppSelect
                 name="state"
                 defaultValue={account.state || "Karnataka"}
+                ariaLabel="Registered Business State"
+                options={INDIAN_STATES.map((st) => ({ value: st, label: st }))}
                 className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
-              >
-                {INDIAN_STATES.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
-                  </option>
-                ))}
-              </select>
+              />
               <p className="text-[11px] text-slate-400 mt-1">Default state for sales and Intra-state GST</p>
             </div>
 
@@ -187,32 +184,36 @@ export function SettingsForm({ account, user, subscriptionInfo }: SettingsFormPr
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Business Category
               </label>
-              <select
+              <AppSelect
                 name="businessType"
                 defaultValue={account.businessType}
-                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="retail">Retail Shop</option>
-                <option value="restaurant">Restaurant / Cafe / Food</option>
-                <option value="salon">Salon / Beauty Business</option>
-                <option value="service">Services / Repairs</option>
-                <option value="other">Other Business</option>
-              </select>
+                ariaLabel="Business Category"
+                options={[
+                  { value: "retail", label: "Retail Shop" },
+                  { value: "restaurant", label: "Restaurant / Cafe / Food" },
+                  { value: "salon", label: "Salon / Beauty Business" },
+                  { value: "service", label: "Services / Repairs" },
+                  { value: "other", label: "Other Business" },
+                ]}
+                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+              />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 GST Registration Type *
               </label>
-              <select
+              <AppSelect
                 name="gstRegistrationType"
                 defaultValue={account.gstRegistrationType || "REGULAR"}
+                ariaLabel="GST Registration Type"
+                options={[
+                  { value: "REGULAR", label: "Regular Taxpayer (Standard GST Invoicing)" },
+                  { value: "COMPOSITION", label: "Composition Scheme (Bill of Supply - No GST collection)" },
+                  { value: "UNREGISTERED", label: "Unregistered Business (No GST)" },
+                ]}
                 className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
-              >
-                <option value="REGULAR">Regular Taxpayer (Standard GST Invoicing)</option>
-                <option value="COMPOSITION">Composition Scheme (Bill of Supply - No GST collection)</option>
-                <option value="UNREGISTERED">Unregistered Business (No GST)</option>
-              </select>
+              />
             </div>
 
             <div>
@@ -364,14 +365,16 @@ export function SettingsForm({ account, user, subscriptionInfo }: SettingsFormPr
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Preferred Print Format
               </label>
-              <select
+              <AppSelect
                 name="receiptPreference"
                 defaultValue={account.receiptPreference}
-                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="thermal">Thermal POS Receipt (58mm / 80mm)</option>
-                <option value="a4">Standard A4 / PDF Invoice</option>
-              </select>
+                ariaLabel="Preferred Print Format"
+                options={[
+                  { value: "thermal", label: "Thermal POS Receipt (58mm / 80mm)" },
+                  { value: "a4", label: "Standard A4 / PDF Invoice" },
+                ]}
+                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+              />
             </div>
 
             <div>

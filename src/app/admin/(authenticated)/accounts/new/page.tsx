@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Store, AlertCircle } from "lucide-react";
 import { adminCreateAccountAction } from "@/actions/admin-actions";
 import { AppLoader } from "@/components/ui/app-loader";
+import { AppSelect } from "@/components/ui/app-select";
 
 export default function AdminNewAccountPage() {
   const router = useRouter();
@@ -100,17 +101,19 @@ export default function AdminNewAccountPage() {
 
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Business Type</label>
-              <select
+              <AppSelect
                 name="businessType"
                 defaultValue="retail"
-                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="retail">Retail Shop</option>
-                <option value="restaurant">Restaurant / Cafe</option>
-                <option value="salon">Salon / Beauty</option>
-                <option value="service">Services / Repairs</option>
-                <option value="other">Other Business</option>
-              </select>
+                ariaLabel="Business Type"
+                options={[
+                  { value: "retail", label: "Retail Shop" },
+                  { value: "restaurant", label: "Restaurant / Cafe" },
+                  { value: "salon", label: "Salon / Beauty" },
+                  { value: "service", label: "Services / Repairs" },
+                  { value: "other", label: "Other Business" },
+                ]}
+                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+              />
             </div>
 
             <div>

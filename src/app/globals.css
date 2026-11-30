@@ -70,9 +70,9 @@ body {
   letter-spacing: -0.025em;
 }
 
-.app-shell :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea),
-.admin-shell :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea),
-.auth-shell :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+.app-shell :where(input:not([type="checkbox"]):not([type="radio"]), select, .app-select-trigger, textarea),
+.admin-shell :where(input:not([type="checkbox"]):not([type="radio"]), select, .app-select-trigger, textarea),
+.auth-shell :where(input:not([type="checkbox"]):not([type="radio"]), select, .app-select-trigger, textarea) {
   color: var(--app-text);
   background-color: #fffdf7;
   border-color: var(--app-line);
@@ -86,9 +86,9 @@ body {
   color: #8991a1;
 }
 
-.app-shell :where(input, select, textarea):focus-visible,
-.admin-shell :where(input, select, textarea):focus-visible,
-.auth-shell :where(input, select, textarea):focus-visible {
+.app-shell :where(input, select, .app-select-trigger, textarea):focus-visible,
+.admin-shell :where(input, select, .app-select-trigger, textarea):focus-visible,
+.auth-shell :where(input, select, .app-select-trigger, textarea):focus-visible {
   outline: 0;
   border-color: #2563eb;
   box-shadow: 0 0 0 3px var(--focus-ring);
@@ -265,9 +265,11 @@ body {
 
 .app-modal input:not([type="checkbox"]):not([type="radio"]),
 .app-modal select,
+.app-modal .app-select-trigger,
 .app-modal textarea,
 .settings-form input:not([type="checkbox"]):not([type="radio"]),
 .settings-form select,
+.settings-form .app-select-trigger,
 .settings-form textarea {
   min-height: 44px;
   background-color: #ffffff !important;
@@ -279,9 +281,11 @@ body {
 
 .app-modal input:not([type="checkbox"]):not([type="radio"]):focus,
 .app-modal select:focus,
+.app-modal .app-select-trigger:focus,
 .app-modal textarea:focus,
 .settings-form input:not([type="checkbox"]):not([type="radio"]):focus,
 .settings-form select:focus,
+.settings-form .app-select-trigger:focus,
 .settings-form textarea:focus {
   border-color: #2563eb !important;
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12) !important;
@@ -554,7 +558,8 @@ body {
     font-size: 12px;
   }
 
-  .app-typography .billing-staff-select select {
+  .app-typography .billing-staff-select select,
+  .app-typography .billing-staff-select .app-select-trigger {
     width: 8rem;
     font-size: 12px;
   }

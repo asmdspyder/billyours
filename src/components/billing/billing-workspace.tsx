@@ -19,7 +19,6 @@ import {
   Percent,
   CheckCircle2,
   ShoppingBag,
-  ChevronDown,
   RotateCcw,
   Pencil,
 } from "lucide-react";
@@ -46,6 +45,7 @@ import {
 } from "@/lib/billing-spaces";
 import { AppLoader } from "@/components/ui/app-loader";
 import { AppModal } from "@/components/ui/app-modal";
+import { AppSelect } from "@/components/ui/app-select";
 import { CategoryFilter } from "@/components/ui/category-filter";
 import { SubscriptionExpiredScreen } from "@/components/subscription/subscription-expired-screen";
 
@@ -1166,36 +1166,29 @@ export function BillingWorkspace({
     <div className="billing-bill-panel relative flex flex-col h-full min-h-0 overflow-hidden bg-[#f7f6f1] select-none">
       {/* 2. Customer Info (shrink-0) */}
       <div className="shrink-0 bg-white px-[0.75rem] sm:px-[1rem] md:px-[1.25rem] py-[0.625rem] border-b border-[#e7e4db] space-y-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#edf3ff] text-[#2563eb]">
               <User className="h-3.5 w-3.5" />
             </span>
-            <span className="whitespace-nowrap text-[0.8125rem] font-semibold text-slate-800">Customer details</span>
-            <span
-              className="inline-flex max-w-[6.5rem] items-center truncate rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[0.625rem] font-bold text-blue-700"
-              title={`Active space: ${activeSpace.name}`}
-            >
-              {activeSpace.name}
-            </span>
+            <span className="truncate text-[0.75rem] sm:text-[0.8125rem] font-semibold text-slate-800">Customer details</span>
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-1">
             {staffList && staffList.length > 0 && (
               <span className="billing-staff-select relative inline-flex shrink-0">
-                <select
+                <AppSelect
                   value={selectedStaffId}
-                  onChange={(e) => {
-                    const nextStaffId = e.target.value;
+                  onChange={(nextStaffId) => {
                     updateSpaceById(activeSpace.id, (sp) => ({ ...sp, staffId: nextStaffId }));
                   }}
-                  className="h-7 w-[clamp(8rem,38vw,12rem)] appearance-none rounded-lg border border-slate-300 bg-white pl-2 pr-6 text-[0.625rem] font-semibold text-slate-700 shadow-sm transition-colors hover:border-slate-400 focus:border-blue-600 focus:outline-none focus:ring-[0.1875rem] focus:ring-blue-500/15 cursor-pointer sm:w-44 md:w-48"
-                  aria-label="Assign staff"
-                >
-                  {staffList.map((s) => (
-                    <option key={s.id} value={s.id}>{s.name}{staffList.length > 1 && s.isDefault ? " (Default)" : ""}</option>
-                  ))}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" aria-hidden="true" />
+                  options={staffList.map((s) => ({
+                    value: s.id,
+                    label: `${s.name}${staffList.length > 1 && s.isDefault ? " (Default)" : ""}`,
+                  }))}
+                  ariaLabel="Assign staff"
+                  minMenuWidth={180}
+                  className="h-7 w-[clamp(5.75rem,27vw,10rem)] rounded-lg border border-slate-300 bg-white px-2 text-[0.625rem] font-semibold text-slate-700 shadow-sm transition-colors hover:border-slate-400 focus:border-blue-600 focus:outline-none focus:ring-[0.1875rem] focus:ring-blue-500/15 cursor-pointer sm:w-40 md:w-44"
+                />
               </span>
             )}
             {(cart.length > 0 || customerPhone || customerName || discountType !== null) && (
@@ -1262,9 +1255,17 @@ export function BillingWorkspace({
       </div>
 
       {cart.length > 0 && (
-        <div className="shrink-0 flex items-center justify-between border-b border-[#e7e4db] bg-white px-[0.75rem] py-1 md:px-[1rem]">
-          <span className="text-[0.6875rem] font-semibold text-slate-700">Items in bill</span>
-          <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[0.625rem] font-semibold tabular-nums text-white shadow-sm">
+        <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[#e7e4db] bg-white px-[0.75rem] py-1 md:px-[1rem]">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="shrink-0 text-[0.6875rem] font-semibold text-slate-700">Items in bill</span>
+            <span
+              className="inline-flex max-w-[7rem] items-center truncate rounded border border-blue-200 bg-blue-50 px-1.5 py-px text-[0.625rem] font-semibold text-blue-700"
+              title={`Active space: ${activeSpace.name}`}
+            >
+              {activeSpace.name}
+            </span>
+          </div>
+          <span className="shrink-0 rounded-full bg-blue-600 px-2 py-0.5 text-[0.625rem] font-semibold tabular-nums text-white shadow-sm">
             {cartCount} {cartCount === 1 ? "item" : "items"}
           </span>
         </div>

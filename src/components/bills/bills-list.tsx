@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -21,6 +22,7 @@ import { AppSearch } from "@/components/ui/app-search";
 import { DataTable } from "@/components/ui/data-table";
 import { WhatsAppBillShare } from "@/components/bills/whatsapp-bill-share";
 import { AppFeedbackDialog } from "@/components/ui/app-feedback-dialog";
+import { useFloatingDropdownPosition } from "@/components/ui/app-select";
 
 interface BillSummary {
   id: string;
@@ -52,7 +54,10 @@ function MultiSelectFilter({
   variant = "dropdown",
 }: MultiSelectFilterProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const filterId = label.toLowerCase().replace(/\s+/g, "-");
   const allLabel = label === "Bill status" ? "All statuses" : "All payment methods";
   const selectedLabels = options
@@ -60,9 +65,27 @@ function MultiSelectFilter({
     .map((option) => option.label);
 
   useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const menuStyle = useFloatingDropdownPosition(
+    triggerRef,
+    menuRef,
+    variant === "dropdown" && isOpen,
+    { preferredMaxHeight: 260, minMenuWidth: 200 }
+  );
+
+  useEffect(() => {
     if (!isOpen || variant === "list") return;
     const handlePointerDown = (event: PointerEvent) => {
-      if (!containerRef.current?.contains(event.target as Node)) setIsOpen(false);
+      const target = event.target as Node | null;
+      if (
+        target &&
+        !containerRef.current?.contains(target) &&
+        !menuRef.current?.contains(target)
+      ) {
+        setIsOpen(false);
+      }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setIsOpen(false);
@@ -89,6 +112,7 @@ function MultiSelectFilter({
       </div>
       {variant === "dropdown" ? (
         <button
+          ref={triggerRef}
           type="button"
           aria-expanded={isOpen}
           aria-controls={`${filterId}-options`}
@@ -137,50 +161,64 @@ function MultiSelectFilter({
           })}
         </div>
       )}
-      {variant === "dropdown" && isOpen && (
-        <div
-          id={`${filterId}-options`}
-          role="group"
-          aria-label={label}
-          className="absolute left-0 right-0 top-full z-30 mt-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
-        >
-          {options.map((option) => {
-            const checked = selectedValues.includes(option.value);
-            return (
-              <label
-                key={option.value}
-                className="flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+      {mounted &&
+        variant === "dropdown" &&
+        isOpen &&
+        menuStyle &&
+        createPortal(
+          <div
+            ref={menuRef}
+            id={`${filterId}-options`}
+            role="group"
+            aria-label={label}
+            style={{
+              position: "fixed",
+              top: menuStyle.top,
+              bottom: menuStyle.bottom,
+              left: menuStyle.left,
+              width: menuStyle.width,
+              maxHeight: menuStyle.maxHeight,
+            }}
+            className="app-scroll z-[10000] overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
+          >
+            {options.map((option) => {
+              const checked = selectedValues.includes(option.value);
+              return (
+                <label
+                  key={option.value}
+                  className="flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleOption(option.value)}
+                    className="h-4 w-4 shrink-0 rounded border-slate-300 accent-blue-600"
+                  />
+                  {option.label}
+                </label>
+              );
+            })}
+            {selectedValues.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onChange([])}
+                className="mt-1 w-full border-t border-slate-100 px-2.5 pt-2 text-left text-[11px] font-semibold text-slate-500 hover:text-slate-700"
               >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={() => toggleOption(option.value)}
-                  className="h-4 w-4 shrink-0 rounded border-slate-300 accent-blue-600"
-                />
-                {option.label}
-              </label>
-            );
-          })}
-          {selectedValues.length > 0 && (
-            <button
-              type="button"
-              onClick={() => onChange([])}
-              className="mt-1 w-full border-t border-slate-100 px-2.5 pt-2 text-left text-[11px] font-semibold text-slate-500 hover:text-slate-700"
-            >
-              Clear selection
-            </button>
-          )}
-          {onApply && (
-            <button
-              type="button"
-              onClick={onApply}
-              className="mt-2 w-full rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-blue-700"
-            >
-              Apply filters
-            </button>
-          )}
-        </div>
-      )}
+                Clear selection
+              </button>
+            )}
+            {onApply && (
+              <button
+                type="button"
+                onClick={onApply}
+                className="mt-2 w-full rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-blue-700"
+              >
+                Apply filters
+              </button>
+            )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

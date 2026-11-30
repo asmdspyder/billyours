@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo, useTransition, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   Package,
@@ -22,6 +23,7 @@ import { AppFeedbackDialog } from "@/components/ui/app-feedback-dialog";
 import { AppLoader } from "@/components/ui/app-loader";
 import { AppSearch } from "@/components/ui/app-search";
 import { AppModal } from "@/components/ui/app-modal";
+import { useFloatingDropdownPosition } from "@/components/ui/app-select";
 import {
   calculateItemGstPreview,
   STANDARD_GST_RATES,
@@ -78,7 +80,14 @@ function CategoryCombobox({
   id?: string;
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const filtered = useMemo(
     () =>
@@ -88,8 +97,38 @@ function CategoryCombobox({
     [categories, value]
   );
 
+  const showCreateOption = Boolean(value.trim() && !categories.includes(value.trim()));
+  const hasMenuContent = isOpen && (filtered.length > 0 || showCreateOption);
+
+  const menuStyle = useFloatingDropdownPosition(containerRef, menuRef, hasMenuContent, {
+    preferredMaxHeight: 220,
+  });
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (
+        target &&
+        !containerRef.current?.contains(target) &&
+        !menuRef.current?.contains(target)
+      ) {
+        setIsOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsOpen(false);
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isOpen]);
+
   return (
-    <div className="relative">
+    <div ref={containerRef} className="relative">
       <div className="relative">
         <input
           ref={inputRef}
@@ -102,7 +141,6 @@ function CategoryCombobox({
             setIsOpen(true);
           }}
           onFocus={() => setIsOpen(true)}
-          onBlur={() => setTimeout(() => setIsOpen(false), 150)}
           placeholder="Enter or create a category"
           autoComplete="off"
           className="w-full px-4 py-2.5 pr-9 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
@@ -110,48 +148,63 @@ function CategoryCombobox({
         <button
           type="button"
           tabIndex={-1}
-          onMouseDown={(e) => {
-            e.preventDefault();
-            setIsOpen(!isOpen);
+          onClick={() => {
+            setIsOpen((prev) => !prev);
             inputRef.current?.focus();
           }}
+          aria-label="Toggle category options"
           className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
         >
           <ChevronDown className={`w-4 h-4 transition-transform ${isOpen ? "rotate-180" : ""}`} />
         </button>
       </div>
 
-      {isOpen && filtered.length > 0 && (
-        <div className="absolute z-20 top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden">
-          {value.trim() && !categories.includes(value.trim()) && (
-            <button
-              type="button"
-              onMouseDown={() => {
-                onChange(value.trim());
-                setIsOpen(false);
-              }}
-              className="w-full px-4 py-2.5 text-left text-sm text-blue-600 font-semibold hover:bg-blue-50 flex items-center gap-2 border-b border-slate-100"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Create &ldquo;{value.trim()}&rdquo;
-            </button>
-          )}
-          {filtered.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onMouseDown={() => {
-                onChange(cat);
-                setIsOpen(false);
-              }}
-              className="w-full px-4 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 flex items-center justify-between"
-            >
-              {cat}
-              {value === cat && <CheckCircle2 className="w-4 h-4 text-blue-600" />}
-            </button>
-          ))}
-        </div>
-      )}
+      {mounted &&
+        hasMenuContent &&
+        menuStyle &&
+        createPortal(
+          <div
+            ref={menuRef}
+            style={{
+              position: "fixed",
+              top: menuStyle.top,
+              bottom: menuStyle.bottom,
+              left: menuStyle.left,
+              width: menuStyle.width,
+              maxHeight: menuStyle.maxHeight,
+            }}
+            className="app-scroll z-[10000] overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white shadow-xl"
+          >
+            {showCreateOption && (
+              <button
+                type="button"
+                onClick={() => {
+                  onChange(value.trim());
+                  setIsOpen(false);
+                }}
+                className="w-full px-4 py-2.5 text-left text-sm text-blue-600 font-semibold hover:bg-blue-50 flex items-center gap-2 border-b border-slate-100 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Create &ldquo;{value.trim()}&rdquo;</span>
+              </button>
+            )}
+            {filtered.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => {
+                  onChange(cat);
+                  setIsOpen(false);
+                }}
+                className="w-full px-4 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <span className="min-w-0 truncate">{cat}</span>
+                {value === cat && <CheckCircle2 className="w-4 h-4 shrink-0 text-blue-600" />}
+              </button>
+            ))}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
@@ -225,15 +278,17 @@ function ItemForm({
   }, [priceStr, effectiveGstRate, priceType, applyGst, taxTreatment, isCompositionOrUnregistered]);
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4">
-      {/* Hidden inputs sent in FormData */}
-      <input type="hidden" name="category" value={category} />
-      <input type="hidden" name="taxTreatment" value={applyGst ? taxTreatment : "EXEMPT"} />
-      <input type="hidden" name="gstRate" value={applyGst && taxTreatment === "TAXABLE" ? effectiveGstRate : 0} />
-      <input type="hidden" name="priceType" value={priceType} />
+    <form onSubmit={onSubmit} className="space-y-3">
+      {/* Hidden inputs sent in FormData (wrapped with hidden so space-y-* adds zero gap) */}
+      <div hidden aria-hidden="true">
+        <input type="hidden" name="category" value={category} />
+        <input type="hidden" name="taxTreatment" value={applyGst ? taxTreatment : "EXEMPT"} />
+        <input type="hidden" name="gstRate" value={applyGst && taxTreatment === "TAXABLE" ? effectiveGstRate : 0} />
+        <input type="hidden" name="priceType" value={priceType} />
+      </div>
 
       {/* Step 1: Item Information */}
-      <div className="space-y-3">
+      <div className="space-y-2.5">
         <div className="space-y-1">
           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide">
             1. Product Information

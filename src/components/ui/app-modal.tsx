@@ -44,7 +44,7 @@ export function AppModal({ title, subtitle, children, onClose, size = "md" }: Ap
         className="absolute inset-0 cursor-default"
       />
       <div className={`app-modal mobile-kb-modal-card relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.28)] sm:rounded-2xl ${sizeClass}`}>
-        <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-4 sm:px-6">
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-3.5 sm:px-6">
           <div className="min-w-0 pr-4">
             <h3 className="text-base font-bold text-slate-950">{title}</h3>
             {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
@@ -58,7 +58,7 @@ export function AppModal({ title, subtitle, children, onClose, size = "md" }: Ap
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+        <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto px-5 py-3.5 sm:px-6 sm:py-4">
           {children}
         </div>
       </div>

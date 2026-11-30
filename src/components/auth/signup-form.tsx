@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Receipt, AlertCircle, ShieldCheck, Eye, EyeOff } from "lucide-react";
 import { signupAction } from "@/actions/auth-actions";
 import { AppLoader } from "@/components/ui/app-loader";
+import { AppSelect } from "@/components/ui/app-select";
 
 export function SignupForm() {
   const [showPassword, setShowPassword] = useState(false);
@@ -122,18 +123,20 @@ export function SignupForm() {
           <label htmlFor="signup-business-type" className="block text-sm font-semibold text-slate-700">
             Business Type
           </label>
-          <select
+          <AppSelect
             id="signup-business-type"
             name="businessType"
             defaultValue="retail"
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
-          >
-            <option value="retail">Retail Shop / Grocery</option>
-            <option value="restaurant">Restaurant / Cafe / Food</option>
-            <option value="salon">Salon / Spa / Beauty</option>
-            <option value="service">Services / Repairs / Tailoring</option>
-            <option value="other">Other Business</option>
-          </select>
+            ariaLabel="Business Type"
+            options={[
+              { value: "retail", label: "Retail Shop / Grocery" },
+              { value: "restaurant", label: "Restaurant / Cafe / Food" },
+              { value: "salon", label: "Salon / Spa / Beauty" },
+              { value: "service", label: "Services / Repairs / Tailoring" },
+              { value: "other", label: "Other Business" },
+            ]}
+            className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all cursor-pointer"
+          />
         </div>
 
         <div className="space-y-1.5">
