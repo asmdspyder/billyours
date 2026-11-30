@@ -838,8 +838,8 @@ export function BillDetailView({
 
       {/* Cancellation Modal */}
       {showCancelModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 no-print">
-          <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-5 space-y-4">
+        <div className="mobile-kb-modal-backdrop fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+          <div className="mobile-kb-modal-card bg-white rounded-2xl shadow-xl max-w-md max-h-[92dvh] overflow-y-auto w-full p-5 space-y-4">
             <div className="flex justify-between items-center pb-2 border-b border-slate-100">
               <div className="flex items-center gap-2 text-red-600 font-bold text-base">
                 <AlertTriangle className="w-5 h-5" />

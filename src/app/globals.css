@@ -652,6 +652,39 @@ body {
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
+/* Mobile virtual keyboard ergonomics (<768px only) */
+@media (max-width: 767px) {
+  html.mobile-keyboard-open .app-shell {
+    height: calc(100dvh - var(--mobile-kb-offset, 0px));
+  }
+
+  html.mobile-input-focused .mobile-bottom-nav {
+    display: none !important;
+  }
+
+  html.mobile-input-focused .app-content {
+    padding-bottom: 0 !important;
+  }
+
+  html.mobile-input-focused .billing-bill-panel {
+    overflow-y: auto;
+  }
+
+  html.mobile-input-focused .billing-bill-panel .billing-bill-items {
+    flex: 1 0 auto;
+    min-height: 4.5rem;
+  }
+
+  html.mobile-keyboard-open .mobile-kb-modal-backdrop {
+    height: calc(100dvh - var(--mobile-kb-offset, 0px)) !important;
+    bottom: auto !important;
+  }
+
+  html.mobile-keyboard-open .mobile-kb-modal-card {
+    max-height: calc(100dvh - var(--mobile-kb-offset, 0px) - 0.75rem) !important;
+  }
+}
+
 
 /* Print Styles */
 @media print {

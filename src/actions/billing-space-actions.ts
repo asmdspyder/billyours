@@ -45,51 +45,59 @@ export async function createBillingSpaceAction(customName?: string): Promise<{
     const newId = "spc_" + crypto.randomBytes(8).toString("hex");
     const cleanCustomName = (customName || "").trim().slice(0, MAX_BILLING_SPACE_NAME_LENGTH);
 
-    const rows = await sql`
-      WITH lock_acct AS (
-        SELECT pg_advisory_xact_lock(hashtext('billing_spaces_' || ${accountId}))
-      ),
-      existing AS (
-        SELECT
-          COUNT(*)::int AS cnt,
-          COALESCE(MAX(position), 0)::int AS max_pos,
-          ARRAY_AGG(LOWER(TRIM(name))) AS used_names
-        FROM billing_spaces, lock_acct
-        WHERE account_id = ${accountId}
-      ),
-      chosen_name AS (
-        SELECT
-          COALESCE(
-            NULLIF(${cleanCustomName}, ''),
-            (
-              SELECT n::text
-              FROM generate_series(1, ${MAX_BILLING_SPACES}) AS n, existing
-              WHERE existing.used_names IS NULL OR NOT (n::text = ANY(existing.used_names))
-              ORDER BY n
-              LIMIT 1
-            ),
-            (existing.cnt + 1)::text
-          ) AS space_name,
-          existing.cnt,
-          existing.max_pos
-        FROM existing
-      ),
-      inserted AS (
-        INSERT INTO billing_spaces (id, account_id, name, position, is_default, created_at, updated_at)
-        SELECT
-          ${newId},
-          ${accountId},
-          chosen_name.space_name,
-          chosen_name.max_pos + 1,
-          (chosen_name.cnt = 0),
-          NOW(),
-          NOW()
-        FROM chosen_name
-        WHERE chosen_name.cnt < ${MAX_BILLING_SPACES}
-        RETURNING id, name, position, is_default, customer_name, customer_phone, staff_id, discount_type, discount_value, payment_method
-      )
-      SELECT * FROM inserted;
-    `;
+    const [, rows] = await sql.transaction([
+      sql`SELECT pg_advisory_xact_lock(hashtext('billing_spaces_' || ${accountId}));`,
+      sql`
+        WITH existing AS (
+          SELECT
+            COUNT(*)::int AS cnt,
+            COALESCE(MAX(position), 0)::int AS max_pos,
+            ARRAY_AGG(LOWER(TRIM(name))) AS used_names
+          FROM billing_spaces
+          WHERE account_id = ${accountId}
+        ),
+        chosen_name AS (
+          SELECT
+            COALESCE(
+              NULLIF(${cleanCustomName}, ''),
+              CASE WHEN existing.cnt = 0 THEN '1' END,
+              (
+                SELECT n::text
+                FROM generate_series(GREATEST(2, existing.cnt + 1), ${MAX_BILLING_SPACES}) AS n, existing
+                WHERE existing.used_names IS NULL OR NOT (n::text = ANY(existing.used_names))
+                ORDER BY n
+                LIMIT 1
+              ),
+              (
+                SELECT n::text
+                FROM generate_series(2, ${MAX_BILLING_SPACES}) AS n, existing
+                WHERE existing.used_names IS NULL OR NOT (n::text = ANY(existing.used_names))
+                ORDER BY n
+                LIMIT 1
+              ),
+              (existing.cnt + 1)::text
+            ) AS space_name,
+            existing.cnt,
+            existing.max_pos
+          FROM existing
+        ),
+        inserted AS (
+          INSERT INTO billing_spaces (id, account_id, name, position, is_default, created_at, updated_at)
+          SELECT
+            ${newId},
+            ${accountId},
+            chosen_name.space_name,
+            chosen_name.max_pos + 1,
+            (chosen_name.cnt = 0),
+            NOW(),
+            NOW()
+          FROM chosen_name
+          WHERE chosen_name.cnt < ${MAX_BILLING_SPACES}
+          RETURNING id, name, position, is_default, customer_name, customer_phone, staff_id, discount_type, discount_value, payment_method
+        )
+        SELECT * FROM inserted;
+      `,
+    ]);
 
     if (rows.length === 0) {
       return {

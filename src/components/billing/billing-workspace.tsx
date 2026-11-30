@@ -923,7 +923,7 @@ export function BillingWorkspace({
                 key={sp.id}
                 data-space-id={sp.id}
                 role="presentation"
-                className={`inline-flex h-7 shrink-0 items-center rounded-full border transition-all ${
+                className={`inline-flex h-7 min-w-[2.75rem] shrink-0 items-center justify-center rounded-full border transition-all ${
                   isActive
                     ? "border-blue-700 bg-blue-600 text-white shadow-[0_2px_8px_rgba(37,99,235,0.22)]"
                     : hasItems
@@ -937,8 +937,8 @@ export function BillingWorkspace({
                   aria-selected={isActive}
                   onClick={() => selectSpace(sp.id)}
                   title={sp.name}
-                  className={`inline-flex h-full items-center gap-1.5 cursor-pointer whitespace-nowrap text-[0.6875rem] font-semibold ${
-                    isActive ? "pl-2.5 pr-1 text-white" : "px-2.5"
+                  className={`inline-flex h-full flex-1 items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap text-[0.6875rem] font-semibold ${
+                    isActive ? "pl-2.5 pr-1 text-white" : "px-3"
                   }`}
                 >
                   <span className="max-w-[6.5rem] truncate sm:max-w-[7.5rem]">{sp.name}</span>
@@ -1163,7 +1163,7 @@ export function BillingWorkspace({
 
   // ─── Bill / Cart Panel (Zero-Scroll Architecture) ───────────────────────────
   const renderBillPanel = () => (
-    <div className="relative flex flex-col h-full min-h-0 overflow-hidden bg-[#f7f6f1] select-none">
+    <div className="billing-bill-panel relative flex flex-col h-full min-h-0 overflow-hidden bg-[#f7f6f1] select-none">
       {/* 2. Customer Info (shrink-0) */}
       <div className="shrink-0 bg-white px-[0.75rem] sm:px-[1rem] md:px-[1.25rem] py-[0.625rem] border-b border-[#e7e4db] space-y-2">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -1271,7 +1271,7 @@ export function BillingWorkspace({
       )}
 
       {/* 3. Items in Bill (Scrollable Area) */}
-      <div className="app-scroll flex-1 min-h-[6rem] px-[0.75rem] py-[0.625rem] md:px-[1rem] md:py-[0.75rem] space-y-[0.625rem] bg-[#efeee8]">
+      <div className="billing-bill-items app-scroll flex-1 min-h-[6rem] px-[0.75rem] py-[0.625rem] md:px-[1rem] md:py-[0.75rem] space-y-[0.625rem] bg-[#efeee8]">
         {cart.length === 0 ? (
           <div className="mx-auto flex h-full max-h-[16rem] w-full flex-col items-center justify-center rounded-[1rem] border border-dashed border-[#ddd9ce] bg-white/55 px-[1rem] text-center">
             <div className="mb-[0.75rem] w-[3rem] h-[3rem] rounded-[0.875rem] bg-[#edf3ff] flex items-center justify-center text-[#2563eb] shadow-[0_0.5rem_1.25rem_rgba(37,99,235,0.08)]">
@@ -1831,8 +1831,8 @@ export function BillingWorkspace({
 
       {/* ─── Custom Item Modal with Complete GST Options ────────────────────────── */}
       {showCustomModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-xs">
-          <div className="bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[92vh] overflow-y-auto p-5 space-y-4">
+        <div className="mobile-kb-modal-backdrop fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-xs">
+          <div className="mobile-kb-modal-card bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[92vh] overflow-y-auto p-5 space-y-4">
             <div className="flex justify-between items-center pb-2 border-b border-slate-100">
               <h3 className="font-bold text-slate-900 text-base">Add Custom Item to Bill</h3>
               <button

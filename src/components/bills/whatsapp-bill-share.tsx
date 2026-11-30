@@ -176,7 +176,7 @@ export function WhatsAppBillShare({
 
       {isOpen && (
         <div
-          className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/45 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+          className="mobile-kb-modal-backdrop fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/45 p-0 backdrop-blur-sm sm:items-center sm:p-4"
           role="presentation"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget && !isSaving) setIsOpen(false);
@@ -184,7 +184,7 @@ export function WhatsAppBillShare({
         >
           <form
             onSubmit={handleSubmit}
-            className="w-full max-w-md space-y-4 rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl"
+            className="mobile-kb-modal-card max-h-[92dvh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl"
             role="dialog"
             aria-modal="true"
             aria-labelledby={`whatsapp-share-title-${billId}`}

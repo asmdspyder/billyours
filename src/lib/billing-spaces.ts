@@ -31,8 +31,15 @@ export interface BillingSpaceData {
 }
 
 export function getNextSpaceNumberName(existingSpaces: ReadonlyArray<{ name: string }>): string {
+  if (existingSpaces.length === 0) return "1";
   const usedNames = new Set(existingSpaces.map((s) => s.name.trim().toLowerCase()));
-  for (let i = 1; i <= MAX_BILLING_SPACES; i++) {
+  const startFrom = Math.max(2, existingSpaces.length + 1);
+  for (let i = startFrom; i <= MAX_BILLING_SPACES; i++) {
+    if (!usedNames.has(String(i))) {
+      return String(i);
+    }
+  }
+  for (let i = 2; i <= MAX_BILLING_SPACES; i++) {
     if (!usedNames.has(String(i))) {
       return String(i);
     }

@@ -142,7 +142,7 @@ export function AppNavbar({ businessName, ownerName }: AppNavbarProps) {
         </div>
       </header>
 
-      <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-50 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_18px_rgba(10,14,26,0.06)] backdrop-blur-md md:hidden no-print">
+      <nav aria-label="Primary" className="mobile-bottom-nav fixed inset-x-0 bottom-0 z-50 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_18px_rgba(10,14,26,0.06)] backdrop-blur-md md:hidden no-print">
         <div className="flex h-14 items-stretch px-1">
           {NAV_LINKS.map((link) => {
             const Icon = link.icon;

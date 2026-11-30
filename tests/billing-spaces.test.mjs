@@ -45,8 +45,10 @@ function genId(prefix = "tst") {
 
 test("Billing Spaces Helpers: max limit and next space numbering", () => {
   assert.equal(MAX_BILLING_SPACES, 8);
+  assert.equal(getNextSpaceNumberName([]), "1");
   assert.equal(getNextSpaceNumberName([{ name: "1" }]), "2");
-  assert.equal(getNextSpaceNumberName([{ name: "1" }, { name: "Table 2" }]), "2");
+  assert.equal(getNextSpaceNumberName([{ name: "Table 1" }]), "2");
+  assert.equal(getNextSpaceNumberName([{ name: "Table 1" }, { name: "Table 2" }]), "3");
   assert.equal(getNextSpaceNumberName([{ name: "1" }, { name: "2" }, { name: "3" }]), "4");
 });
 
@@ -92,46 +94,60 @@ test("Billing Spaces DB Suite: creation limit (max 8), isolation, checkout reset
     assert.equal(afterDefault[0].id, sp1);
     assert.equal(afterDefault[0].is_default, true);
 
+    // Rename default space first to verify subsequent spaces still start from "2"
+    await sql`
+      UPDATE billing_spaces SET name = 'Table 1', updated_at = NOW()
+      WHERE id = ${sp1} AND account_id = ${accountA};
+    `;
+
     // 2. Concurrent / atomic space creation capped strictly at 8
     const createCalls = Array.from({ length: 10 }, () => {
       const newId = genId("spc");
-      return sql`
-        WITH lock_acct AS (
-          SELECT pg_advisory_xact_lock(hashtext('billing_spaces_' || ${accountA}))
-        ),
-        existing AS (
-          SELECT
-            COUNT(*)::int AS cnt,
-            COALESCE(MAX(position), 0)::int AS max_pos,
-            ARRAY_AGG(LOWER(TRIM(name))) AS used_names
-          FROM billing_spaces, lock_acct
-          WHERE account_id = ${accountA}
-        ),
-        chosen_name AS (
-          SELECT
-            COALESCE(
-              (
-                SELECT n::text
-                FROM generate_series(1, ${MAX_BILLING_SPACES}) AS n, existing
-                WHERE existing.used_names IS NULL OR NOT (n::text = ANY(existing.used_names))
-                ORDER BY n
-                LIMIT 1
-              ),
-              (existing.cnt + 1)::text
-            ) AS space_name,
-            existing.cnt,
-            existing.max_pos
-          FROM existing
-        ),
-        inserted AS (
-          INSERT INTO billing_spaces (id, account_id, name, position, is_default, created_at, updated_at)
-          SELECT ${newId}, ${accountA}, chosen_name.space_name, chosen_name.max_pos + 1, false, NOW(), NOW()
-          FROM chosen_name
-          WHERE chosen_name.cnt < ${MAX_BILLING_SPACES}
-          RETURNING id, name
-        )
-        SELECT * FROM inserted;
-      `;
+      return sql.transaction([
+        sql`SELECT pg_advisory_xact_lock(hashtext('billing_spaces_' || ${accountA}));`,
+        sql`
+          WITH existing AS (
+            SELECT
+              COUNT(*)::int AS cnt,
+              COALESCE(MAX(position), 0)::int AS max_pos,
+              ARRAY_AGG(LOWER(TRIM(name))) AS used_names
+            FROM billing_spaces
+            WHERE account_id = ${accountA}
+          ),
+          chosen_name AS (
+            SELECT
+              COALESCE(
+                CASE WHEN existing.cnt = 0 THEN '1' END,
+                (
+                  SELECT n::text
+                  FROM generate_series(GREATEST(2, existing.cnt + 1), ${MAX_BILLING_SPACES}) AS n, existing
+                  WHERE existing.used_names IS NULL OR NOT (n::text = ANY(existing.used_names))
+                  ORDER BY n
+                  LIMIT 1
+                ),
+                (
+                  SELECT n::text
+                  FROM generate_series(2, ${MAX_BILLING_SPACES}) AS n, existing
+                  WHERE existing.used_names IS NULL OR NOT (n::text = ANY(existing.used_names))
+                  ORDER BY n
+                  LIMIT 1
+                ),
+                (existing.cnt + 1)::text
+              ) AS space_name,
+              existing.cnt,
+              existing.max_pos
+            FROM existing
+          ),
+          inserted AS (
+            INSERT INTO billing_spaces (id, account_id, name, position, is_default, created_at, updated_at)
+            SELECT ${newId}, ${accountA}, chosen_name.space_name, chosen_name.max_pos + 1, false, NOW(), NOW()
+            FROM chosen_name
+            WHERE chosen_name.cnt < ${MAX_BILLING_SPACES}
+            RETURNING id, name
+          )
+          SELECT * FROM inserted;
+        `,
+      ]);
     });
 
     await Promise.all(createCalls);
@@ -144,16 +160,12 @@ test("Billing Spaces DB Suite: creation limit (max 8), isolation, checkout reset
     assert.equal(allSpacesA.length, 8, "Account must never exceed 8 billing spaces");
     assert.deepEqual(
       allSpacesA.map((s) => s.name),
-      ["1", "2", "3", "4", "5", "6", "7", "8"]
+      ["Table 1", "2", "3", "4", "5", "6", "7", "8"]
     );
 
     const sp2 = allSpacesA[1].id;
 
-    // 3. Rename space
-    await sql`
-      UPDATE billing_spaces SET name = 'Table 1', updated_at = NOW()
-      WHERE id = ${sp1} AND account_id = ${accountA};
-    `;
+    // 3. Rename space 2
     await sql`
       UPDATE billing_spaces SET name = 'Parcel', updated_at = NOW()
       WHERE id = ${sp2} AND account_id = ${accountA};

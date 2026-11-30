@@ -1,7 +1,14 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { getBaseUrl } from "@/lib/base-url";
 import { brandFont } from "@/components/landing/fonts";
+import { MobileKeyboardGuard } from "@/components/mobile-keyboard-guard";
 import "./globals.css";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  interactiveWidget: "resizes-content",
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL(getBaseUrl()),
@@ -25,6 +32,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className={`${brandFont.variable} min-h-[100dvh] bg-slate-50 text-slate-900 antialiased`}>
+        <MobileKeyboardGuard />
         {children}
       </body>
     </html>

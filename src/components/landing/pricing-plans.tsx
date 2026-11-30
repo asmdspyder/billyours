@@ -203,8 +203,8 @@ export function PricingPlans() {
 
       {/* Paid Plan Form & Setup Confirmation Popup Modal */}
       {selectedPlan && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-6 md:p-7 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+        <div className="mobile-kb-modal-backdrop fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="mobile-kb-modal-card bg-white rounded-3xl shadow-2xl max-w-md max-h-[92dvh] overflow-y-auto w-full p-6 md:p-7 space-y-5 animate-in fade-in zoom-in-95 duration-150">
             {submitted ? (
               /* Success / Contact Numbers Popup */
               <div className="text-center space-y-5">
