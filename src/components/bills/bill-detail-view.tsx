@@ -620,7 +620,7 @@ export function BillDetailView({
           </div>
 
           {/* Line items table with GST details */}
-          <div className="no-scrollbar w-full overflow-x-auto print:overflow-visible">
+          <div className="w-full overflow-x-auto print:overflow-visible">
           <table className="min-w-[680px] print:min-w-0 w-full text-left text-xs border-collapse">
             <thead>
               <tr className="border-b-2 border-slate-200 text-[11px] uppercase font-bold text-slate-600 bg-slate-50/50">

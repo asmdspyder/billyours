@@ -716,7 +716,7 @@ export function BillsList({
 
             <div className="hidden lg:block">
               <DataTable
-                minWidth="min-w-[1040px]"
+                minWidth="min-w-full"
                 columns={[
                   { label: "Bill number" },
                   { label: "Date & time" },
@@ -724,12 +724,12 @@ export function BillsList({
                   { label: "Grand total", align: "right" },
                   { label: "Payment", align: "center" },
                   { label: "Status", align: "center" },
-                  { label: "Actions", align: "right", className: "min-w-[260px]" },
+                  { label: "Actions", align: "right", className: "w-[172px] xl:w-[236px]" },
                 ]}
                 rows={displayBills.map((b) => ({
                   key: b.id,
                   cells: [
-                    <Link key="number" href={`/app/bills/${b.id}?from=history`} className="font-mono font-bold text-blue-700 hover:underline">
+                    <Link key="number" href={`/app/bills/${b.id}?from=history`} className="whitespace-nowrap font-mono font-bold text-blue-700 hover:underline">
                       {b.billNumber}
                     </Link>,
                     <span key="date" className="whitespace-nowrap text-xs text-slate-500">{b.completedAt}</span>,
@@ -737,17 +737,17 @@ export function BillsList({
                       <p className="font-medium text-slate-900">{b.customerName}</p>
                       {b.customerPhone && <p className="font-mono text-[11px] text-slate-500">{b.customerPhone}</p>}
                     </div>,
-                    <span key="total" className="font-bold text-slate-900">₹{b.grandTotal}</span>,
-                    <span key="payment" className="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700">{b.paymentMethod}</span>,
+                    <span key="total" className="whitespace-nowrap font-bold text-slate-900">₹{b.grandTotal}</span>,
+                    <span key="payment" className="inline-flex whitespace-nowrap rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700">{b.paymentMethod}</span>,
                     <span
                       key="status"
-                      className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                      className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ${
                         b.status === "COMPLETED" ? "bg-emerald-50 text-emerald-700" : "border border-red-200 bg-red-50 text-red-600"
                       }`}
                     >
                       {b.status}
                     </span>,
-                    <div key="actions" className="ml-auto grid w-full max-w-[260px] grid-cols-2 gap-1.5">
+                    <div key="actions" className="ml-auto grid w-[164px] grid-cols-2 gap-1.5 xl:w-[228px]">
                       <Link
                         href={`/app/bills/${b.id}?from=history`}
                         className="inline-flex items-center justify-center gap-1 rounded-lg bg-slate-100 px-2 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-200"

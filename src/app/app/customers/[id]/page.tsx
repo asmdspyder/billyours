@@ -140,13 +140,13 @@ export default async function CustomerDetailPage(props: CustomerDetailPageProps)
             </div>
           ) : (
             <>
-              {/* Mobile Card List: Fits 100% width with zero horizontal scrolling */}
-              <div className="sm:hidden divide-y divide-slate-100">
+              {/* Mobile & Tablet Portrait Cards (<lg) */}
+              <div className="grid gap-3 bg-slate-50/70 p-3 sm:grid-cols-2 sm:p-4 lg:hidden">
                 {bills.map((b: any) => (
                   <Link
                     key={b.id}
                     href={`/app/bills/${b.id}`}
-                    className="block p-4 hover:bg-slate-50 active:bg-slate-100 transition-colors"
+                    className="block rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm hover:border-slate-300 active:bg-slate-50 transition-colors"
                   >
                     <div className="flex items-center justify-between gap-2 mb-1.5">
                       <span className="font-mono font-bold text-blue-600 text-xs">
@@ -192,9 +192,9 @@ export default async function CustomerDetailPage(props: CustomerDetailPageProps)
                 ))}
               </div>
 
-              {/* Desktop & Tablet Table (sm+) */}
-              <div className="hidden overflow-x-auto sm:block">
-                <table className="table-edge-inset w-full text-left text-sm">
+              {/* Desktop & iPad Landscape Table (lg+) */}
+              <div className="hidden overflow-x-auto lg:block">
+                <table className="table-edge-inset w-full min-w-full text-left text-sm">
                   <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase font-semibold text-slate-500">
                     <tr>
                       <th className="px-4 py-3">Bill Number</th>

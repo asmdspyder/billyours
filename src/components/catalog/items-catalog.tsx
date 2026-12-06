@@ -903,7 +903,7 @@ export function ItemsCatalog({ initialItems, serverCategories, business, paginat
 
             <div className="hidden lg:block">
               <DataTable
-                minWidth="min-w-[1040px]"
+                minWidth="min-w-full"
                 columns={[
                   { label: "Product" },
                   { label: "Category" },

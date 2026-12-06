@@ -226,7 +226,7 @@ export function CustomersList({
 
             <div className="hidden lg:block">
               <DataTable
-                minWidth="min-w-[1040px]"
+                minWidth="min-w-full"
                 columns={[
                   { label: "Customer" },
                   { label: "Mobile" },

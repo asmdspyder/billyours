@@ -66,10 +66,10 @@ export default async function AdminAccountsPage(props: AdminAccountsPageProps) {
 
       {/* Accounts List Table */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        {/* Mobile Card List: Fits 100% width with zero horizontal scrolling */}
-        <div className="sm:hidden divide-y divide-slate-100">
+        {/* Mobile & Tablet Portrait Cards (<lg) */}
+        <div className="grid gap-3 bg-slate-50/70 p-3 sm:grid-cols-2 sm:p-4 lg:hidden">
           {accounts.map((acc: any) => (
-            <div key={acc.id} className="p-4 hover:bg-slate-50 transition-colors">
+            <div key={acc.id} className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm hover:border-slate-300 transition-colors">
               <div className="flex items-start justify-between gap-2 mb-2">
                 <div>
                   <Link
@@ -119,9 +119,9 @@ export default async function AdminAccountsPage(props: AdminAccountsPageProps) {
           ))}
         </div>
 
-        {/* Desktop & Tablet Table (sm+) */}
-        <div className="hidden overflow-x-auto sm:block">
-          <table className="table-edge-inset w-full text-left text-sm">
+        {/* Desktop & iPad Landscape Table (lg+) */}
+        <div className="hidden overflow-x-auto lg:block">
+          <table className="table-edge-inset w-full min-w-[820px] xl:min-w-0 text-left text-sm">
             <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase font-semibold text-slate-500">
               <tr>
                 <th className="px-4 py-3">Business</th>

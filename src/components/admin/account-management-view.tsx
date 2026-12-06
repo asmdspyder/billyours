@@ -411,32 +411,49 @@ export function AccountManagementView({
             No admin actions logged yet for this account.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="table-edge-inset w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-semibold">
-                <tr>
-                  <th className="px-4 py-2.5">Action</th>
-                  <th className="px-4 py-2.5">Details</th>
-                  <th className="px-4 py-2.5">Admin Actor</th>
-                  <th className="px-4 py-2.5 text-right">Timestamp</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {auditLogs.map((log) => (
-                  <tr key={log.id} className="hover:bg-slate-50/60">
-                    <td className="px-4 py-2.5 font-bold text-slate-900">{log.action}</td>
-                    <td className="px-4 py-2.5 text-slate-600 max-w-xs truncate">
-                      {log.details || "—"}
-                    </td>
-                    <td className="px-4 py-2.5 font-medium text-slate-700">{log.adminName}</td>
-                    <td className="px-4 py-2.5 text-right text-slate-400 whitespace-nowrap">
-                      {log.createdAt}
-                    </td>
+          <>
+            {/* Mobile & Compact Tablet Cards (<md) */}
+            <div className="divide-y divide-slate-100 md:hidden">
+              {auditLogs.map((log) => (
+                <div key={log.id} className="p-4 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-slate-900">{log.action}</span>
+                    <span className="text-[11px] text-slate-400 whitespace-nowrap">{log.createdAt}</span>
+                  </div>
+                  <p className="text-slate-600 break-words">{log.details || "—"}</p>
+                  <p className="text-[11px] font-medium text-slate-500">By {log.adminName}</p>
+                </div>
+              ))}
+            </div>
+
+            {/* Tablet & Desktop Table (md+) */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="table-edge-inset w-full min-w-[640px] lg:min-w-0 text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-semibold">
+                  <tr>
+                    <th className="px-4 py-2.5">Action</th>
+                    <th className="px-4 py-2.5">Details</th>
+                    <th className="px-4 py-2.5">Admin Actor</th>
+                    <th className="px-4 py-2.5 text-right">Timestamp</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {auditLogs.map((log) => (
+                    <tr key={log.id} className="hover:bg-slate-50/60">
+                      <td className="px-4 py-2.5 font-bold text-slate-900 whitespace-nowrap">{log.action}</td>
+                      <td className="px-4 py-2.5 text-slate-600 max-w-xs truncate">
+                        {log.details || "—"}
+                      </td>
+                      <td className="px-4 py-2.5 font-medium text-slate-700 whitespace-nowrap">{log.adminName}</td>
+                      <td className="px-4 py-2.5 text-right text-slate-400 whitespace-nowrap">
+                        {log.createdAt}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>
