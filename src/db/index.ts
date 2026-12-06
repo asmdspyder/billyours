@@ -45,12 +45,23 @@ function isPreExecutionConnectionError(err: any): boolean {
   );
 }
 
+function isReadOnlySqlStatement(rawQuery: unknown): boolean {
+  if (typeof rawQuery !== "string") return false;
+  const query = rawQuery.trim().toUpperCase();
+  return query.startsWith("SELECT") || query.startsWith("EXPLAIN") || query.startsWith("SHOW");
+}
+
 function isSafeIdempotentQuery(body: any): boolean {
   try {
     if (!body) return true;
     const parsed = typeof body === "string" ? JSON.parse(body) : body;
-    const query = (parsed.query || parsed.queries?.[0]?.query || "").trim().toUpperCase();
-    return query.startsWith("SELECT") || query.startsWith("EXPLAIN") || query.startsWith("SHOW");
+    if (Array.isArray(parsed?.queries)) {
+      return (
+        parsed.queries.length > 0 &&
+        parsed.queries.every((q: any) => isReadOnlySqlStatement(q?.query))
+      );
+    }
+    return isReadOnlySqlStatement(parsed?.query);
   } catch {
     return false;
   }

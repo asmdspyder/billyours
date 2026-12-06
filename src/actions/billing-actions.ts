@@ -287,8 +287,8 @@ export async function completeBillAction(input: CompleteBillInput): Promise<Comp
     const amountPaid = calc.grandTotal;
     const taxLabel = input.taxLabel?.trim() || account.defaultTaxLabel || "GST";
 
-    // 7. Execute sequence allocation, bill insert, line items insert, and share link in ONE ATOMIC STATEMENT
-    const createdBills = await sql`
+    // 7. Execute sequence allocation, bill insert, line items insert, share link, and optional space reset atomically
+    const checkoutQuery = sql`
       WITH next_seq AS (
         INSERT INTO bill_sequences (id, account_id, year, current_number, updated_at)
         VALUES (${seqId}, ${accountId}, ${currentYear}, 1, NOW())
@@ -419,12 +419,6 @@ export async function completeBillAction(input: CompleteBillInput): Promise<Comp
         FROM inserted_bill b
         RETURNING id
       ),
-      cleared_space_items AS (
-        DELETE FROM billing_space_items
-        WHERE account_id = ${accountId}
-          AND space_id = ${cleanSpaceId}
-          AND EXISTS (SELECT 1 FROM inserted_bill)
-      ),
       reset_space AS (
         UPDATE billing_spaces
         SET
@@ -441,6 +435,22 @@ export async function completeBillAction(input: CompleteBillInput): Promise<Comp
       )
       SELECT id, bill_number FROM inserted_bill;
     `;
+
+    const createdBills = cleanSpaceId
+      ? (
+          await sql.transaction([
+            checkoutQuery,
+            sql`
+              DELETE FROM billing_space_items
+              WHERE account_id = ${accountId}
+                AND space_id = ${cleanSpaceId}
+                AND EXISTS (
+                  SELECT 1 FROM billing_spaces WHERE id = ${cleanSpaceId} AND account_id = ${accountId}
+                );
+            `,
+          ])
+        )[0]
+      : await checkoutQuery;
 
     if (!createdBills || createdBills.length === 0) {
       throw new Error("Failed to insert invoice record atomically.");

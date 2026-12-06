@@ -270,8 +270,8 @@ export async function syncBillingSpaceDraftAction(
     }
 
     if (cleanItems.length === 0) {
-      const res = await sql`
-        WITH updated_space AS (
+      const [updatedSpaces] = await sql.transaction([
+        sql`
           UPDATE billing_spaces
           SET
             customer_name = ${customerName},
@@ -282,19 +282,19 @@ export async function syncBillingSpaceDraftAction(
             payment_method = ${paymentMethod},
             updated_at = NOW()
           WHERE id = ${spaceId} AND account_id = ${accountId}
-          RETURNING id
-        ),
-        deleted_items AS (
+          RETURNING id;
+        `,
+        sql`
           DELETE FROM billing_space_items
           WHERE account_id = ${accountId}
             AND space_id = ${spaceId}
-            AND EXISTS (SELECT 1 FROM updated_space)
-          RETURNING id
-        )
-        SELECT id FROM updated_space;
-      `;
+            AND EXISTS (
+              SELECT 1 FROM billing_spaces WHERE id = ${spaceId} AND account_id = ${accountId}
+            );
+        `,
+      ]);
 
-      if (res.length === 0) {
+      if (updatedSpaces.length === 0) {
         return { success: false, error: "Billing space not found." };
       }
       revalidatePath("/app/billing");
@@ -334,8 +334,8 @@ export async function syncBillingSpaceDraftAction(
       sortOrders.push(i);
     }
 
-    const res = await sql`
-      WITH updated_space AS (
+    const [updatedSpaces] = await sql.transaction([
+      sql`
         UPDATE billing_spaces
         SET
           customer_name = ${customerName},
@@ -346,15 +346,17 @@ export async function syncBillingSpaceDraftAction(
           payment_method = ${paymentMethod},
           updated_at = NOW()
         WHERE id = ${spaceId} AND account_id = ${accountId}
-        RETURNING id
-      ),
-      deleted_items AS (
+        RETURNING id;
+      `,
+      sql`
         DELETE FROM billing_space_items
         WHERE account_id = ${accountId}
           AND space_id = ${spaceId}
-          AND EXISTS (SELECT 1 FROM updated_space)
-      ),
-      inserted_items AS (
+          AND EXISTS (
+            SELECT 1 FROM billing_spaces WHERE id = ${spaceId} AND account_id = ${accountId}
+          );
+      `,
+      sql`
         INSERT INTO billing_space_items (
           id, account_id, space_id, item_id, item_name, unit_price, quantity,
           unit_label, hsn_sac_code, tax_treatment, gst_rate, price_type, sort_order,
@@ -376,7 +378,7 @@ export async function syncBillingSpaceDraftAction(
           u.sort_order,
           NOW(),
           NOW()
-        FROM updated_space s
+        FROM billing_spaces s
         CROSS JOIN unnest(
           ${rowIds}::varchar[],
           ${catalogItemIds}::varchar[],
@@ -393,12 +395,11 @@ export async function syncBillingSpaceDraftAction(
           id, catalog_item_id, item_name, unit_price, quantity,
           unit_label, hsn_code, tax_treatment, gst_rate, price_type, sort_order
         )
-        RETURNING id
-      )
-      SELECT id FROM updated_space;
-    `;
+        WHERE s.id = ${spaceId} AND s.account_id = ${accountId};
+      `,
+    ]);
 
-    if (res.length === 0) {
+    if (updatedSpaces.length === 0) {
       return { success: false, error: "Billing space not found." };
     }
 
@@ -422,8 +423,8 @@ export async function clearBillingSpaceAction(
       return { success: false, error: "Invalid billing space." };
     }
 
-    const res = await sql`
-      WITH updated_space AS (
+    const [updatedSpaces] = await sql.transaction([
+      sql`
         UPDATE billing_spaces
         SET
           customer_name = NULL,
@@ -434,18 +435,19 @@ export async function clearBillingSpaceAction(
           payment_method = 'CASH',
           updated_at = NOW()
         WHERE id = ${cleanSpaceId} AND account_id = ${accountId}
-        RETURNING id
-      ),
-      deleted_items AS (
+        RETURNING id;
+      `,
+      sql`
         DELETE FROM billing_space_items
         WHERE account_id = ${accountId}
           AND space_id = ${cleanSpaceId}
-          AND EXISTS (SELECT 1 FROM updated_space)
-      )
-      SELECT id FROM updated_space;
-    `;
+          AND EXISTS (
+            SELECT 1 FROM billing_spaces WHERE id = ${cleanSpaceId} AND account_id = ${accountId}
+          );
+      `,
+    ]);
 
-    if (res.length === 0) {
+    if (updatedSpaces.length === 0) {
       return { success: false, error: "Billing space not found." };
     }
 

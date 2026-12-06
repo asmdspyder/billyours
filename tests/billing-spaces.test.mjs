@@ -204,6 +204,42 @@ test("Billing Spaces DB Suite: creation limit (max 8), isolation, checkout reset
     assert.equal(sp2ItemsAfterClear.length, 1, "Space 2 items untouched");
     assert.equal(sp2ItemsAfterClear[0].item_name, "Veg Sandwich");
 
+    // 4b. Concurrent space draft syncs must never duplicate billing_space_items
+    const concurrentSyncs = Array.from({ length: 6 }, (_, idx) => {
+      const rowId = genId("bsi_sync");
+      return sql.transaction([
+        sql`
+          UPDATE billing_spaces
+          SET customer_name = ${"Sync Cust " + idx}, updated_at = NOW()
+          WHERE id = ${sp2} AND account_id = ${accountA}
+          RETURNING id;
+        `,
+        sql`
+          DELETE FROM billing_space_items
+          WHERE account_id = ${accountA}
+            AND space_id = ${sp2}
+            AND EXISTS (SELECT 1 FROM billing_spaces WHERE id = ${sp2} AND account_id = ${accountA});
+        `,
+        sql`
+          INSERT INTO billing_space_items (
+            id, account_id, space_id, item_id, item_name, unit_price, quantity, sort_order
+          )
+          SELECT ${rowId}, ${accountA}, s.id, ${itemA2}, 'Veg Sandwich', '80.00', 2, 0
+          FROM billing_spaces s
+          WHERE s.id = ${sp2} AND s.account_id = ${accountA};
+        `,
+      ]);
+    });
+    await Promise.all(concurrentSyncs);
+    const sp2ItemsAfterConcurrentSync = await sql`
+      SELECT id FROM billing_space_items WHERE account_id = ${accountA} AND space_id = ${sp2};
+    `;
+    assert.equal(
+      sp2ItemsAfterConcurrentSync.length,
+      1,
+      "6 concurrent draft syncs on the same space must leave exactly 1 item row (no duplicates)"
+    );
+
     // 5. Cross-tenant FK isolation: Account B cannot insert space item into Account A's space
     let crossTenantRejected = false;
     try {

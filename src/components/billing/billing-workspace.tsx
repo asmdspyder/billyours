@@ -184,6 +184,9 @@ export function BillingWorkspace({
   const latestSpacesRef = useRef<BillingSpaceData[]>(spaces);
   latestSpacesRef.current = spaces;
   const syncTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const inFlightSyncPromisesRef = useRef<Map<string, Promise<void>>>(new Map());
+  const pendingResyncSpacesRef = useRef<Set<string>>(new Set());
+  const spaceMutationEpochRef = useRef<Record<string, number>>({});
   const checkoutIdempotencyBySpaceRef = useRef<Record<string, string | null>>({});
   const desktopSpacesListRef = useRef<HTMLDivElement>(null);
   const mobileSpacesListRef = useRef<HTMLDivElement>(null);
@@ -204,7 +207,7 @@ export function BillingWorkspace({
   const cashReceived = cashReceivedBySpace[activeSpace.id] || "";
   const existingCustomerFound = Boolean(existingCustomerFoundBySpace[activeSpace.id]);
 
-  // ─── Background Debounced DB Sync per Space ─────────────────────────────────
+  // ─── Background Debounced DB Sync per Space (serialized per spaceId) ──────
   const flushSpaceSync = useCallback((spaceId: string) => {
     const existingTimer = syncTimersRef.current.get(spaceId);
     if (existingTimer) {
@@ -215,7 +218,13 @@ export function BillingWorkspace({
     const space = latestSpacesRef.current.find((s) => s.id === spaceId);
     if (!space || space.id === "default") return;
 
-    void syncBillingSpaceDraftAction({
+    if (inFlightSyncPromisesRef.current.has(spaceId)) {
+      pendingResyncSpacesRef.current.add(spaceId);
+      return;
+    }
+
+    const epochAtStart = spaceMutationEpochRef.current[spaceId] || 0;
+    const syncPromise = syncBillingSpaceDraftAction({
       spaceId: space.id,
       customerName: space.customerName,
       customerPhone: space.customerPhone,
@@ -234,9 +243,23 @@ export function BillingWorkspace({
         gstRate: line.gstRate,
         priceType: line.priceType,
       })),
-    }).catch((err) => {
-      console.error("[SPACE_SYNC_ERROR]", err);
-    });
+    })
+      .then(() => undefined)
+      .catch((err) => {
+        console.error("[SPACE_SYNC_ERROR]", err);
+      })
+      .finally(() => {
+        inFlightSyncPromisesRef.current.delete(spaceId);
+        if (
+          pendingResyncSpacesRef.current.has(spaceId) &&
+          (spaceMutationEpochRef.current[spaceId] || 0) === epochAtStart
+        ) {
+          pendingResyncSpacesRef.current.delete(spaceId);
+          flushSpaceSync(spaceId);
+        }
+      });
+
+    inFlightSyncPromisesRef.current.set(spaceId, syncPromise);
   }, []);
 
   const scheduleSpaceSync = useCallback(
@@ -479,6 +502,9 @@ export function BillingWorkspace({
       clearTimeout(existingTimer);
       syncTimersRef.current.delete(space.id);
     }
+    pendingResyncSpacesRef.current.delete(space.id);
+    spaceMutationEpochRef.current[space.id] =
+      (spaceMutationEpochRef.current[space.id] || 0) + 1;
 
     try {
       const res = await deleteBillingSpaceAction(space.id);
@@ -657,6 +683,9 @@ export function BillingWorkspace({
       clearTimeout(existingTimer);
       syncTimersRef.current.delete(targetSpaceId);
     }
+    pendingResyncSpacesRef.current.delete(targetSpaceId);
+    spaceMutationEpochRef.current[targetSpaceId] =
+      (spaceMutationEpochRef.current[targetSpaceId] || 0) + 1;
 
     updateSpaceById(
       targetSpaceId,
@@ -678,7 +707,11 @@ export function BillingWorkspace({
     setSubmitError(null);
 
     if (targetSpaceId !== "default") {
-      void clearBillingSpaceAction(targetSpaceId).catch((err) => {
+      const pendingSync = inFlightSyncPromisesRef.current.get(targetSpaceId);
+      void (async () => {
+        if (pendingSync) await pendingSync;
+        await clearBillingSpaceAction(targetSpaceId);
+      })().catch((err) => {
         console.error("[CLEAR_SPACE_ERROR]", err);
       });
     }
@@ -774,6 +807,9 @@ export function BillingWorkspace({
       clearTimeout(existingTimer);
       syncTimersRef.current.delete(targetSpaceId);
     }
+    pendingResyncSpacesRef.current.delete(targetSpaceId);
+    spaceMutationEpochRef.current[targetSpaceId] =
+      (spaceMutationEpochRef.current[targetSpaceId] || 0) + 1;
 
     const currentStaff =
       staffList?.find((s) => s.id === targetSpace.staffId) || defaultStaff;
@@ -796,6 +832,11 @@ export function BillingWorkspace({
     }
 
     startTransition(async () => {
+      const pendingSync = inFlightSyncPromisesRef.current.get(targetSpaceId);
+      if (pendingSync) {
+        await pendingSync;
+      }
+
       const res = await completeBillAction({
         idempotencyKey: checkoutIdempotencyBySpaceRef.current[targetSpaceId] || undefined,
         spaceId: targetSpaceId !== "default" ? targetSpaceId : undefined,

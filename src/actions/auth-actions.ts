@@ -93,62 +93,56 @@ export async function signupAction(
   const trialDays = Number(process.env.DEFAULT_TRIAL_DAYS) || 10;
   const trialEnds = new Date(now.getTime() + trialDays * 24 * 60 * 60 * 1000);
 
-  // Atomic creation of user, business tenant, and membership
+  // Atomic creation of user, business tenant, membership, sequence, default staff, and default billing space
+  const seqId = "seq_" + crypto.randomBytes(8).toString("hex");
+  const staffId = "stf_" + crypto.randomBytes(8).toString("hex");
+  const defaultSpaceId = "spc_" + crypto.randomBytes(8).toString("hex");
+
   try {
-    await sql`
-      INSERT INTO users (id, name, email, password_hash, role, created_at, updated_at)
-      VALUES (${userId}, ${ownerName}, ${email}, ${passwordHash}, 'USER', NOW(), NOW());
-    `;
-
-    await sql`
-      INSERT INTO business_accounts (
-        id, business_name, owner_name, business_type, business_email, business_phone,
-        currency, timezone, invoice_prefix, receipt_preference, default_tax_rate,
-        default_tax_label, status, subscription_status, trial_starts_at, trial_ends_at,
-        created_at, updated_at
-      )
-      VALUES (
-        ${accountId}, ${businessName}, ${ownerName}, ${businessType}, ${email},
-        ${businessPhone || null}, 'INR', 'Asia/Kolkata', 'BY', 'thermal', '0.00',
-        'GST', 'ACTIVE', 'TRIAL', NOW(), ${trialEnds.toISOString()}, NOW(), NOW()
-      );
-    `;
-
-    await sql`
-      INSERT INTO account_memberships (id, account_id, user_id, role, created_at)
-      VALUES (${membershipId}, ${accountId}, ${userId}, 'OWNER', NOW());
-    `;
-
-    // Also seed a default sequence
-    const seqId = "seq_" + crypto.randomBytes(8).toString("hex");
-    await sql`
-      INSERT INTO bill_sequences (id, account_id, year, current_number, updated_at)
-      VALUES (${seqId}, ${accountId}, ${now.getFullYear()}, 0, NOW());
-    `;
-
-    // Seed initial owner as first default staff member for bill attribution
-    const staffId = "stf_" + crypto.randomBytes(8).toString("hex");
-    await sql`
-      INSERT INTO staff_members (
-        id, account_id, name, email, phone, is_active, is_default, created_at, updated_at
-      )
-      VALUES (
-        ${staffId}, ${accountId}, ${ownerName}, ${email}, ${businessPhone || null}, true, true, NOW(), NOW()
-      );
-    `;
-
-    // Seed default primary billing space "1"
-    const defaultSpaceId = "spc_" + crypto.randomBytes(8).toString("hex");
-    await sql`
-      INSERT INTO billing_spaces (
-        id, account_id, name, position, is_default, created_at, updated_at
-      )
-      VALUES (
-        ${defaultSpaceId}, ${accountId}, '1', 1, true, NOW(), NOW()
-      )
-      ON CONFLICT (account_id) WHERE is_default = true DO NOTHING;
-    `;
-
+    await sql.transaction([
+      sql`
+        INSERT INTO users (id, name, email, password_hash, role, created_at, updated_at)
+        VALUES (${userId}, ${ownerName}, ${email}, ${passwordHash}, 'USER', NOW(), NOW());
+      `,
+      sql`
+        INSERT INTO business_accounts (
+          id, business_name, owner_name, business_type, business_email, business_phone,
+          currency, timezone, invoice_prefix, receipt_preference, default_tax_rate,
+          default_tax_label, status, subscription_status, trial_starts_at, trial_ends_at,
+          created_at, updated_at
+        )
+        VALUES (
+          ${accountId}, ${businessName}, ${ownerName}, ${businessType}, ${email},
+          ${businessPhone || null}, 'INR', 'Asia/Kolkata', 'BY', 'thermal', '0.00',
+          'GST', 'ACTIVE', 'TRIAL', NOW(), ${trialEnds.toISOString()}, NOW(), NOW()
+        );
+      `,
+      sql`
+        INSERT INTO account_memberships (id, account_id, user_id, role, created_at)
+        VALUES (${membershipId}, ${accountId}, ${userId}, 'OWNER', NOW());
+      `,
+      sql`
+        INSERT INTO bill_sequences (id, account_id, year, current_number, updated_at)
+        VALUES (${seqId}, ${accountId}, ${now.getFullYear()}, 0, NOW());
+      `,
+      sql`
+        INSERT INTO staff_members (
+          id, account_id, name, email, phone, is_active, is_default, created_at, updated_at
+        )
+        VALUES (
+          ${staffId}, ${accountId}, ${ownerName}, ${email}, ${businessPhone || null}, true, true, NOW(), NOW()
+        );
+      `,
+      sql`
+        INSERT INTO billing_spaces (
+          id, account_id, name, position, is_default, created_at, updated_at
+        )
+        VALUES (
+          ${defaultSpaceId}, ${accountId}, '1', 1, true, NOW(), NOW()
+        )
+        ON CONFLICT (account_id) WHERE is_default = true DO NOTHING;
+      `,
+    ]);
   } catch (err: any) {
     console.error("Signup error:", err);
     return { success: false, error: "Failed to create account. Please try again." };
