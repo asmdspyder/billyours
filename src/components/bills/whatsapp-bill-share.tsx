@@ -2,13 +2,22 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Share2, X } from "lucide-react";
+import { CheckCircle2, ExternalLink, Share2, X } from "lucide-react";
 import {
   lookupCustomerPhoneAction,
   prepareBillWhatsAppShareAction,
 } from "@/actions/billing-actions";
 import { buildWhatsAppShareUrl } from "@/lib/whatsapp";
 import { getWhatsAppNumber } from "@/lib/phone-utils";
+
+function isAppleDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  return (
+    /iPad|iPhone|iPod|Macintosh/i.test(ua) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  );
+}
 
 interface WhatsAppBillShareProps {
   billId: string;
@@ -46,6 +55,10 @@ export function WhatsAppBillShare({
   const [lookupStatus, setLookupStatus] = useState<"idle" | "searching" | "found" | "not-found">("idle");
   const [showWebFallback, setShowWebFallback] = useState(false);
   const [webUrl, setWebUrl] = useState<string | null>(null);
+  const [appleShareUrls, setAppleShareUrls] = useState<{
+    universalUrl: string;
+    webUrl: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!isOpen || !getWhatsAppNumber(phone)) {
@@ -86,12 +99,24 @@ export function WhatsAppBillShare({
       return;
     }
 
-    setWebUrl(
-      `https://web.whatsapp.com/send?phone=${number}&text=${encodeURIComponent(message)}`
-    );
+    const encodedMessage = encodeURIComponent(message);
+    const universalUrl = `https://wa.me/${number}?text=${encodedMessage}`;
+    const webFallbackUrl = `https://web.whatsapp.com/send?phone=${number}&text=${encodedMessage}`;
+
+    if (isAppleDevice()) {
+      // iOS/iPadOS Safari blocks custom schemes (`whatsapp://`) after `await` and
+      // opens `web.whatsapp.com` instead of the native app. Keep the modal ready with
+      // a direct user-tap Universal Link (`https://wa.me/...`) so Apple OS opens the app.
+      setShowWebFallback(false);
+      setAppleShareUrls({ universalUrl, webUrl: webFallbackUrl });
+      return;
+    }
+
+    setIsOpen(false);
+    setWebUrl(webFallbackUrl);
     setShowWebFallback(true);
     window.location.assign(
-      `whatsapp://send?phone=${number}&text=${encodeURIComponent(message)}`
+      `whatsapp://send?phone=${number}&text=${encodedMessage}`
     );
   };
 
@@ -132,7 +157,6 @@ export function WhatsAppBillShare({
         return;
       }
 
-      setIsOpen(false);
       openWhatsApp(shareUrl);
     } catch (shareError) {
       console.error("WhatsApp bill share failed:", shareError);
@@ -146,7 +170,11 @@ export function WhatsAppBillShare({
     <>
       <button
         type="button"
-        onClick={() => setIsOpen(true)}
+        onClick={() => {
+          setError(null);
+          setAppleShareUrls(null);
+          setIsOpen(true);
+        }}
         className={className || (compact
           ? "inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100"
           : "inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 lg:w-auto lg:py-1.5")}
@@ -195,12 +223,17 @@ export function WhatsAppBillShare({
                   Share bill on WhatsApp
                 </h2>
                 <p className="mt-1 text-xs text-slate-500">
-                  Bill {billNumber}: customer details are saved to this bill before sharing.
+                  {appleShareUrls
+                    ? `Bill ${billNumber} saved. Tap below to open WhatsApp.`
+                    : `Bill ${billNumber}: customer details are saved to this bill before sharing.`}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setIsOpen(false)}
+                onClick={() => {
+                  setAppleShareUrls(null);
+                  setIsOpen(false);
+                }}
                 disabled={isSaving}
                 aria-label="Close dialog"
                 className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50"
@@ -209,70 +242,119 @@ export function WhatsAppBillShare({
               </button>
             </div>
 
-            <div className="space-y-3">
-              <div>
-                <label htmlFor={`whatsapp-customer-phone-${billId}`} className="mb-1 block text-xs font-semibold text-slate-700">
-                  WhatsApp number
-                </label>
-                <input
-                  id={`whatsapp-customer-phone-${billId}`}
-                  autoFocus
-                  required
-                  type="tel"
-                  autoComplete="tel"
-                  value={phone}
-                  onChange={(event) => {
-                    setPhone(event.target.value);
-                    setError(null);
+            {appleShareUrls ? (
+              <div className="space-y-3 pt-1">
+                <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 text-xs font-semibold text-emerald-800">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                  <span>Ready to send to {name} ({phone})</span>
+                </div>
+
+                <a
+                  href={appleShareUrls.universalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => {
+                    window.setTimeout(() => {
+                      setIsOpen(false);
+                      setAppleShareUrls(null);
+                    }, 300);
                   }}
-                  placeholder="Enter mobile number with country code"
-                  className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                />
-                <p aria-live="polite" className="mt-1 min-h-4 text-[11px] text-slate-500">
-                  {lookupStatus === "searching" && "Checking saved customers…"}
-                  {lookupStatus === "found" && "Saved customer found. Name filled in below."}
-                  {lookupStatus === "not-found" && "New customer number. Enter their name below."}
-                </p>
-              </div>
-              <div>
-                <label htmlFor={`whatsapp-customer-name-${billId}`} className="mb-1 block text-xs font-semibold text-slate-700">
-                  Customer name
-                </label>
-                <input
-                  id={`whatsapp-customer-name-${billId}`}
-                  required
-                  maxLength={255}
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder="Enter customer name"
-                  className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                />
-              </div>
-            </div>
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-emerald-700"
+                >
+                  <Share2 className="h-4 w-4" />
+                  <span>Open WhatsApp</span>
+                  <ExternalLink className="h-3.5 w-3.5 opacity-80" />
+                </a>
 
-            {error && (
-              <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-                {error}
-              </p>
+                <div className="flex items-center justify-between gap-2 pt-1 text-xs">
+                  <a
+                    href={appleShareUrls.webUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-slate-500 underline underline-offset-2 hover:text-slate-800"
+                  >
+                    Use WhatsApp Web instead
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAppleShareUrls(null);
+                      setIsOpen(false);
+                    }}
+                    className="rounded-lg px-2.5 py-1.5 font-semibold text-slate-600 hover:bg-slate-100"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="space-y-3">
+                  <div>
+                    <label htmlFor={`whatsapp-customer-phone-${billId}`} className="mb-1 block text-xs font-semibold text-slate-700">
+                      WhatsApp number
+                    </label>
+                    <input
+                      id={`whatsapp-customer-phone-${billId}`}
+                      autoFocus
+                      required
+                      type="tel"
+                      autoComplete="tel"
+                      value={phone}
+                      onChange={(event) => {
+                        setPhone(event.target.value);
+                        setError(null);
+                      }}
+                      placeholder="Enter mobile number with country code"
+                      className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    />
+                    <p aria-live="polite" className="mt-1 min-h-4 text-[11px] text-slate-500">
+                      {lookupStatus === "searching" && "Checking saved customers…"}
+                      {lookupStatus === "found" && "Saved customer found. Name filled in below."}
+                      {lookupStatus === "not-found" && "New customer number. Enter their name below."}
+                    </p>
+                  </div>
+                  <div>
+                    <label htmlFor={`whatsapp-customer-name-${billId}`} className="mb-1 block text-xs font-semibold text-slate-700">
+                      Customer name
+                    </label>
+                    <input
+                      id={`whatsapp-customer-name-${billId}`}
+                      required
+                      maxLength={255}
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                      placeholder="Enter customer name"
+                      className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    />
+                  </div>
+                </div>
+
+                {error && (
+                  <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                    {error}
+                  </p>
+                )}
+
+                <div className="flex gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() => setIsOpen(false)}
+                    className="flex-1 rounded-lg bg-slate-100 px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSaving}
+                    className="flex-1 rounded-lg bg-emerald-600 px-3 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    {isSaving ? "Saving..." : "Save & Continue"}
+                  </button>
+                </div>
+              </>
             )}
-
-            <div className="flex gap-2 pt-1">
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={() => setIsOpen(false)}
-                className="flex-1 rounded-lg bg-slate-100 px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={isSaving}
-                className="flex-1 rounded-lg bg-emerald-600 px-3 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-60"
-              >
-                {isSaving ? "Saving..." : "Save & Continue"}
-              </button>
-            </div>
           </form>
         </div>
       )}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -35,8 +36,32 @@ const NAV_LINKS = [
 export function AppNavbar({ businessName, ownerName }: AppNavbarProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const navRef = useRef<HTMLElement>(null);
   // Highlight the destination tab as soon as it is clicked, not after the page loads.
   const activePathname = usePendingNavigation() ?? pathname;
+
+  useEffect(() => {
+    const nav = navRef.current;
+    const activeLink = nav?.querySelector<HTMLAnchorElement>("[data-active='true']");
+    if (!nav || !activeLink || nav.scrollWidth <= nav.clientWidth) return;
+
+    const links = nav.querySelectorAll<HTMLAnchorElement>("a");
+    if (activeLink === links[0]) {
+      nav.scrollTo({ left: 0, behavior: "smooth" });
+      return;
+    }
+
+    const navRect = nav.getBoundingClientRect();
+    const linkRect = activeLink.getBoundingClientRect();
+    const linkCenter = linkRect.left - navRect.left + nav.scrollLeft + linkRect.width / 2;
+    const maxScroll = nav.scrollWidth - nav.clientWidth;
+    const targetLeft = Math.max(0, Math.min(maxScroll, linkCenter - nav.clientWidth / 2));
+
+    nav.scrollTo({
+      left: targetLeft,
+      behavior: "smooth",
+    });
+  }, [activePathname]);
 
   // Intent prefetch: fully load a tab's page as soon as it is hovered, focused or
   // touched, so it is usually ready (and cached) before the click lands. Safe here
@@ -66,7 +91,7 @@ export function AppNavbar({ businessName, ownerName }: AppNavbarProps) {
           <span className="truncate" title={businessName}>{businessName}</span>
         </span>
 
-        <nav aria-label="Primary" className="flex min-w-0 flex-1 items-center justify-start gap-1 overflow-x-auto overscroll-x-contain px-1 no-scrollbar 2xl:justify-center">
+        <nav ref={navRef} aria-label="Primary" className="flex min-w-0 flex-1 items-center justify-start gap-1 overflow-x-auto overscroll-x-contain px-1 no-scrollbar 2xl:justify-center">
           {NAV_LINKS.map((link) => {
             const Icon = link.icon;
             const active = isActive(link.href);
@@ -77,6 +102,7 @@ export function AppNavbar({ businessName, ownerName }: AppNavbarProps) {
                 href={link.href}
                 onMouseEnter={() => prefetchTab(link.href)}
                 onFocus={() => prefetchTab(link.href)}
+                data-active={active ? "true" : undefined}
                 aria-current={active ? "page" : undefined}
                 aria-label={link.label}
                 title={link.label}

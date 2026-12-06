@@ -44,6 +44,7 @@ import {
   type BillingSpaceLine,
 } from "@/lib/billing-spaces";
 import { AppLoader } from "@/components/ui/app-loader";
+import { PageLoader } from "@/components/ui/page-loader";
 import { AppModal } from "@/components/ui/app-modal";
 import { AppSelect } from "@/components/ui/app-select";
 import { CategoryFilter } from "@/components/ui/category-filter";
@@ -1704,20 +1705,13 @@ export function BillingWorkspace({
 
       {isPending && (
         <div
-          className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/25 p-4 backdrop-blur-sm"
+          className="no-print absolute inset-0 z-40 flex items-center justify-center bg-white/40 p-4 backdrop-blur-[3px]"
           role="status"
           aria-live="assertive"
-          aria-label="Saving Bill"
+          aria-label="Loading"
         >
-          <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-white/80 bg-white shadow-[0_24px_70px_rgba(15,23,42,0.28)]">
-            <div className="flex items-center gap-4 p-5 sm:p-6">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-blue-50 ring-1 ring-blue-100">
-                <AppLoader size="md" decorative />
-              </div>
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-slate-900 sm:text-base">Saving Bill</p>
-              </div>
-            </div>
+          <div className="rounded-2xl border border-slate-200 bg-white px-8 pb-5 pt-6 shadow-xl">
+            <PageLoader label="Loading" />
           </div>
         </div>
       )}
