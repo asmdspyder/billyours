@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
     short_name: "BillYours",
     description:
       "Fast, lightweight billing application for small businesses in India. Create bills, print receipts, share on WhatsApp, and track sales.",
-    start_url: "/app/billing",
+    start_url: "/",
     scope: "/",
     display: "standalone",
     background_color: "#faf7f0",
