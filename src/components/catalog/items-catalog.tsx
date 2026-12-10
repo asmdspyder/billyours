@@ -7,7 +7,7 @@ import {
   Package,
   Plus,
   Edit2,
-  Archive,
+  Trash2,
   CheckCircle2,
   X,
   AlertCircle,
@@ -19,6 +19,7 @@ import {
 import { createItemAction, updateItemAction, archiveItemAction } from "@/actions/catalog-actions";
 import { CategoryFilter } from "@/components/ui/category-filter";
 import { DataTable } from "@/components/ui/data-table";
+import { AppConfirmDialog } from "@/components/ui/app-confirm-dialog";
 import { AppFeedbackDialog } from "@/components/ui/app-feedback-dialog";
 import { AppLoader } from "@/components/ui/app-loader";
 import { AppSearch } from "@/components/ui/app-search";
@@ -643,6 +644,7 @@ export function ItemsCatalog({ initialItems, serverCategories, business, paginat
   const [editingItem, setEditingItem] = useState<CatalogItem | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const [itemToDelete, setItemToDelete] = useState<{ id: string; name: string } | null>(null);
   const [isPending, startTransition] = useTransition();
   const [isSearchPending, startSearchTransition] = useTransition();
   const [categoryLoading, setCategoryLoading] = useState(false);
@@ -727,14 +729,20 @@ export function ItemsCatalog({ initialItems, serverCategories, business, paginat
   };
 
   const handleArchive = (itemId: string, name: string) => {
-    if (!confirm(`Archive "${name}"? It won't appear in New Bill, but past bills keep their snapshots.`)) return;
+    setItemToDelete({ id: itemId, name });
+  };
+
+  const confirmDeleteItem = () => {
+    if (!itemToDelete) return;
+    const target = itemToDelete;
 
     startTransition(async () => {
-      const res = await archiveItemAction(itemId);
+      const res = await archiveItemAction(target.id);
+      setItemToDelete(null);
       if (res.success) {
-        setItems((prev) => prev.filter((it) => it.id !== itemId));
+        setItems((prev) => prev.filter((it) => it.id !== target.id));
       } else {
-        setFeedbackMessage(res.error || "Failed to archive item.");
+        setFeedbackMessage(res.error || "Failed to delete item.");
       }
     });
   };
@@ -754,6 +762,20 @@ export function ItemsCatalog({ initialItems, serverCategories, business, paginat
   return (
     <div className="space-y-5">
       <AppFeedbackDialog message={feedbackMessage} onClose={() => setFeedbackMessage(null)} />
+      <AppConfirmDialog
+        open={Boolean(itemToDelete)}
+        title="Delete item?"
+        message={
+          itemToDelete
+            ? `Delete "${itemToDelete.name}" from your catalog? It won't appear in New Bill, while past bills keep their saved snapshots.`
+            : ""
+        }
+        confirmLabel={isPending ? "Deleting..." : "Delete"}
+        tone="danger"
+        isPending={isPending}
+        onConfirm={confirmDeleteItem}
+        onCancel={() => setItemToDelete(null)}
+      />
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -890,10 +912,10 @@ export function ItemsCatalog({ initialItems, serverCategories, business, paginat
                       <button
                         onClick={() => handleArchive(item.id, item.name)}
                         className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                        title="Archive"
-                        aria-label="Archive item"
+                        title="Delete"
+                        aria-label={`Delete ${item.name}`}
                       >
-                        <Archive className="w-4 h-4" />
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
@@ -955,11 +977,11 @@ export function ItemsCatalog({ initialItems, serverCategories, business, paginat
                       <button
                         type="button"
                         onClick={() => handleArchive(item.id, item.name)}
-                        className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-500"
-                        title="Archive"
-                        aria-label={`Archive ${item.name}`}
+                        className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-500 cursor-pointer"
+                        title="Delete"
+                        aria-label={`Delete ${item.name}`}
                       >
-                        <Archive className="h-4 w-4" />
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     </div>,
                   ],

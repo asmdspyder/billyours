@@ -22,6 +22,7 @@ import {
   updateAccountStatusAction,
   updateAccountSubscriptionAction,
 } from "@/actions/admin-actions";
+import { AppConfirmDialog, type AppConfirmTone } from "@/components/ui/app-confirm-dialog";
 import { AppFeedbackDialog } from "@/components/ui/app-feedback-dialog";
 
 interface AccountDetails {
@@ -71,18 +72,21 @@ export function AccountManagementView({
   const [isPending, startTransition] = useTransition();
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<
+    | { type: "status"; newStatus: "ACTIVE" | "SUSPENDED" | "ARCHIVED" }
+    | { type: "expire" }
+    | { type: "impersonate" }
+    | null
+  >(null);
 
   const handleStatusChange = (newStatus: "ACTIVE" | "SUSPENDED" | "ARCHIVED") => {
-    if (
-      !confirm(
-        `Are you sure you want to change this account's status to ${newStatus}?`
-      )
-    ) {
-      return;
-    }
+    setPendingAction({ type: "status", newStatus });
+  };
 
+  const executeStatusChange = (newStatus: "ACTIVE" | "SUSPENDED" | "ARCHIVED") => {
     startTransition(async () => {
       const res = await updateAccountStatusAction(account.id, newStatus);
+      setPendingAction(null);
       if (res.success) {
         setFeedbackMsg(`Account status updated to ${newStatus}.`);
         window.location.reload();
@@ -131,14 +135,10 @@ export function AccountManagementView({
   };
 
   const handleExpireSubscription = () => {
-    if (
-      !confirm(
-        `Are you sure you want to expire this account's subscription/trial immediately? The business user will be blocked and will see the admin contact popup.`
-      )
-    ) {
-      return;
-    }
+    setPendingAction({ type: "expire" });
+  };
 
+  const executeExpireSubscription = () => {
     const pastDate = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     startTransition(async () => {
       const res = await updateAccountSubscriptionAction(account.id, {
@@ -146,6 +146,7 @@ export function AccountManagementView({
         trialEndsAt: pastDate,
         subscriptionEndsAt: pastDate,
       });
+      setPendingAction(null);
       if (res.success) {
         setFeedbackMsg("Account subscription has been marked EXPIRED.");
         window.location.reload();
@@ -156,22 +157,63 @@ export function AccountManagementView({
   };
 
   const handleImpersonate = () => {
-    if (
-      !confirm(
-        `Open "${account.businessName}" in audited support mode? You will view the account as the owner.`
-      )
-    ) {
-      return;
-    }
+    setPendingAction({ type: "impersonate" });
+  };
 
+  const executeImpersonate = () => {
     startTransition(async () => {
+      setPendingAction(null);
       await startImpersonationAction(account.id);
     });
   };
 
+  const confirmDialogConfig: {
+    title: string;
+    message: string;
+    confirmLabel: string;
+    tone: AppConfirmTone;
+    onConfirm: () => void;
+  } | null =
+    pendingAction?.type === "status"
+      ? {
+          title: "Change account status?",
+          message: `Are you sure you want to change this account's status to ${pendingAction.newStatus}?`,
+          confirmLabel: isPending ? "Updating..." : "Update status",
+          tone: pendingAction.newStatus === "ACTIVE" ? "primary" : "danger",
+          onConfirm: () => executeStatusChange(pendingAction.newStatus),
+        }
+      : pendingAction?.type === "expire"
+      ? {
+          title: "Expire subscription immediately?",
+          message:
+            "Are you sure you want to expire this account's subscription/trial immediately? The business user will be blocked and will see the admin contact popup.",
+          confirmLabel: isPending ? "Expiring..." : "Expire now",
+          tone: "danger",
+          onConfirm: executeExpireSubscription,
+        }
+      : pendingAction?.type === "impersonate"
+      ? {
+          title: "Start Admin SSO session?",
+          message: `Open "${account.businessName}" in audited support mode? You will view the account as the owner.`,
+          confirmLabel: isPending ? "Opening..." : "Login (SSO)",
+          tone: "warning",
+          onConfirm: executeImpersonate,
+        }
+      : null;
+
   return (
     <div className="space-y-6">
       <AppFeedbackDialog message={errorMsg} onClose={() => setErrorMsg(null)} />
+      <AppConfirmDialog
+        open={Boolean(confirmDialogConfig)}
+        title={confirmDialogConfig?.title || ""}
+        message={confirmDialogConfig?.message || ""}
+        confirmLabel={confirmDialogConfig?.confirmLabel}
+        tone={confirmDialogConfig?.tone}
+        isPending={isPending}
+        onConfirm={() => confirmDialogConfig?.onConfirm()}
+        onCancel={() => setPendingAction(null)}
+      />
       {/* Back button */}
       <div>
         <Link

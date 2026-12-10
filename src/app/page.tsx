@@ -1,5 +1,8 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
+import { getCurrentSession, SESSION_COOKIE_NAME } from "@/lib/session";
 import {
   ArrowRight,
   CheckCircle2,
@@ -179,7 +182,30 @@ function FeatureCard({
   );
 }
 
-export default function LandingPage() {
+interface LandingPageProps {
+  searchParams?: Promise<{ home?: string | string[] }>;
+}
+
+export default async function LandingPage(props: LandingPageProps) {
+  const cookieStore = await cookies();
+  const hasSessionCookie = Boolean(cookieStore.get(SESSION_COOKIE_NAME)?.value);
+  const session = hasSessionCookie ? await getCurrentSession() : null;
+  const appHref = session
+    ? session.user.role === "ADMIN" && !session.account
+      ? "/admin"
+      : "/app/billing"
+    : null;
+
+  if (appHref) {
+    const resolvedSearchParams = props.searchParams ? await props.searchParams : {};
+    const homeFlag = Array.isArray(resolvedSearchParams.home)
+      ? resolvedSearchParams.home[0]
+      : resolvedSearchParams.home;
+    if (homeFlag !== "1") {
+      redirect(appHref);
+    }
+  }
+
   return (
     <div className={`${styles.page} ${brandFont.variable}`}>
       {/* ─── Trial strip ──────────────────────────────────────────────────────── */}
@@ -201,7 +227,7 @@ export default function LandingPage() {
       {/* ─── Nav ──────────────────────────────────────────────────────────────── */}
       <header className={`${styles.header} ${styles.onInk}`}>
         <div className={styles.headerBar}>
-          <Link href="/" aria-label="BillYours home" className={styles.logoLink}>
+          <Link href={appHref ? "/?home=1" : "/"} aria-label="BillYours home" className={styles.logoLink}>
             <BrandLogo onInk />
           </Link>
 
@@ -218,19 +244,30 @@ export default function LandingPage() {
           </nav>
 
           <div className={styles.headerActions}>
-            <span className="hidden sm:block">
-              <Link href="/login" className={styles.headerLink}>
-                Sign In
-              </Link>
-            </span>
-            {/* On the narrowest phones this CTA lives in the menu instead. */}
-            <span className="hidden min-[360px]:block">
-              <Link href="/signup" className={`${styles.btn} ${styles.btnPrimary} ${styles.btnShine}`}>
-                Try Free
-                <ArrowRight className={`${styles.arrow} hidden sm:block`} aria-hidden="true" />
-              </Link>
-            </span>
-            <LandingMobileMenu links={NAV_LINKS} />
+            {appHref ? (
+              <span className="hidden min-[360px]:block">
+                <Link href={appHref} className={`${styles.btn} ${styles.btnPrimary} ${styles.btnShine}`}>
+                  Open App
+                  <ArrowRight className={`${styles.arrow} hidden sm:block`} aria-hidden="true" />
+                </Link>
+              </span>
+            ) : (
+              <>
+                <span className="hidden sm:block">
+                  <Link href="/login" className={styles.headerLink}>
+                    Sign In
+                  </Link>
+                </span>
+                {/* On the narrowest phones this CTA lives in the menu instead. */}
+                <span className="hidden min-[360px]:block">
+                  <Link href="/signup" className={`${styles.btn} ${styles.btnPrimary} ${styles.btnShine}`}>
+                    Try Free
+                    <ArrowRight className={`${styles.arrow} hidden sm:block`} aria-hidden="true" />
+                  </Link>
+                </span>
+              </>
+            )}
+            <LandingMobileMenu links={NAV_LINKS} appHref={appHref} />
           </div>
         </div>
       </header>
@@ -265,13 +302,22 @@ export default function LandingPage() {
                 </p>
 
                 <div className={`${styles.rise} ${styles.delay2} mt-9 flex flex-col sm:flex-row gap-3`}>
-                  <Link href="/signup" className={`${styles.btn} ${styles.btnLg} ${styles.btnPrimary}`}>
-                    Start for free
-                    <ArrowRight className={styles.arrow} aria-hidden="true" />
-                  </Link>
-                  <Link href="/login" className={`${styles.btn} ${styles.btnLg} ${styles.btnGhostLight}`}>
-                    Sign in
-                  </Link>
+                  {appHref ? (
+                    <Link href={appHref} className={`${styles.btn} ${styles.btnLg} ${styles.btnPrimary}`}>
+                      Open App
+                      <ArrowRight className={styles.arrow} aria-hidden="true" />
+                    </Link>
+                  ) : (
+                    <>
+                      <Link href="/signup" className={`${styles.btn} ${styles.btnLg} ${styles.btnPrimary}`}>
+                        Start for free
+                        <ArrowRight className={styles.arrow} aria-hidden="true" />
+                      </Link>
+                      <Link href="/login" className={`${styles.btn} ${styles.btnLg} ${styles.btnGhostLight}`}>
+                        Sign in
+                      </Link>
+                    </>
+                  )}
                 </div>
 
                 <p className={`${styles.rise} ${styles.delay2} ${styles.mutedOnInk} text-sm mt-4`}>
@@ -541,13 +587,22 @@ export default function LandingPage() {
             </h2>
             <p className={`${styles.lead} mt-5`}>Free to start. No credit card. Ready in 2 minutes.</p>
             <div className="mt-10 flex flex-col sm:flex-row justify-center gap-3">
-              <Link href="/signup" className={`${styles.btn} ${styles.btnLg} ${styles.btnPrimary}`}>
-                Create your free account
-                <ArrowRight className={styles.arrow} aria-hidden="true" />
-              </Link>
-              <Link href="/login" className={`${styles.btn} ${styles.btnLg} ${styles.btnGhostLight}`}>
-                Sign in
-              </Link>
+              {appHref ? (
+                <Link href={appHref} className={`${styles.btn} ${styles.btnLg} ${styles.btnPrimary}`}>
+                  Open App
+                  <ArrowRight className={styles.arrow} aria-hidden="true" />
+                </Link>
+              ) : (
+                <>
+                  <Link href="/signup" className={`${styles.btn} ${styles.btnLg} ${styles.btnPrimary}`}>
+                    Create your free account
+                    <ArrowRight className={styles.arrow} aria-hidden="true" />
+                  </Link>
+                  <Link href="/login" className={`${styles.btn} ${styles.btnLg} ${styles.btnGhostLight}`}>
+                    Sign in
+                  </Link>
+                </>
+              )}
             </div>
           </div>
         </section>
@@ -558,7 +613,7 @@ export default function LandingPage() {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-14">
           <div className="grid gap-10 grid-cols-2 md:grid-cols-[1.6fr_1fr_1fr_1fr]">
             <div className="col-span-2 md:col-span-1">
-              <Link href="/" aria-label="BillYours home">
+              <Link href={appHref ? "/?home=1" : "/"} aria-label="BillYours home">
                 <BrandLogo onInk />
               </Link>
               <p className={`${styles.mutedOnInk} text-sm mt-4 max-w-xs leading-relaxed`}>
@@ -578,8 +633,14 @@ export default function LandingPage() {
             <nav aria-label="Account">
               <p className={styles.footerHeading}>Account</p>
               <ul className="mt-4 space-y-2.5">
-                <li><Link href="/login" className={styles.footerLink}>Sign In</Link></li>
-                <li><Link href="/signup" className={styles.footerLink}>Get Started</Link></li>
+                {appHref ? (
+                  <li><Link href={appHref} className={styles.footerLink}>Open App</Link></li>
+                ) : (
+                  <>
+                    <li><Link href="/login" className={styles.footerLink}>Sign In</Link></li>
+                    <li><Link href="/signup" className={styles.footerLink}>Get Started</Link></li>
+                  </>
+                )}
               </ul>
             </nav>
 

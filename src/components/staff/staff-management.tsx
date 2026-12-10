@@ -29,6 +29,7 @@ import {
 import { STAFF_BILLS_PAGE_SIZE } from "@/lib/staff-constants";
 import { AppLoader } from "@/components/ui/app-loader";
 import { AppModal } from "@/components/ui/app-modal";
+import { AppConfirmDialog } from "@/components/ui/app-confirm-dialog";
 import { AppFeedbackDialog } from "@/components/ui/app-feedback-dialog";
 
 interface StaffManagementProps {
@@ -63,6 +64,7 @@ export function StaffManagement({ initialStaff }: StaffManagementProps) {
   const [activeStaffBills, setActiveStaffBills] = useState<ActiveStaffBills | null>(null);
   const [loadingBills, setLoadingBills] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const [staffToRemove, setStaffToRemove] = useState<StaffMemberRecord | null>(null);
   const billsRequestId = useRef(0);
 
   // Open Add Modal
@@ -133,18 +135,18 @@ export function StaffManagement({ initialStaff }: StaffManagementProps) {
       setFeedbackMessage("At least one staff member is required for billing operations.");
       return;
     }
-    if (
-      !confirm(
-        `Are you sure you want to remove "${staff.name}"? If they have billed past invoices, their records will be safely archived.`
-      )
-    ) {
-      return;
-    }
+    setStaffToRemove(staff);
+  };
+
+  const confirmRemoveStaff = () => {
+    if (!staffToRemove) return;
+    const target = staffToRemove;
 
     startTransition(async () => {
-      const res = await deleteStaffMemberAction(staff.id);
+      const res = await deleteStaffMemberAction(target.id);
+      setStaffToRemove(null);
       if (res.success) {
-        setStaffList((prev) => prev.filter((s) => s.id !== staff.id));
+        setStaffList((prev) => prev.filter((s) => s.id !== target.id));
       } else {
         setFeedbackMessage(res.error || "Failed to remove staff member.");
       }
@@ -209,6 +211,20 @@ export function StaffManagement({ initialStaff }: StaffManagementProps) {
   return (
     <div className="app-container app-scroll space-y-4">
       <AppFeedbackDialog message={feedbackMessage} onClose={() => setFeedbackMessage(null)} />
+      <AppConfirmDialog
+        open={Boolean(staffToRemove)}
+        title="Remove staff member?"
+        message={
+          staffToRemove
+            ? `Are you sure you want to remove "${staffToRemove.name}"? If they have billed past invoices, their records will be safely archived.`
+            : ""
+        }
+        confirmLabel={isPending ? "Removing..." : "Remove"}
+        tone="danger"
+        isPending={isPending}
+        onConfirm={confirmRemoveStaff}
+        onCancel={() => setStaffToRemove(null)}
+      />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-slate-900">Staff &amp; Team</h1>

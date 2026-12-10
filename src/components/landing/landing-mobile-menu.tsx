@@ -7,7 +7,13 @@ import styles from "./landing.module.css";
 
 type NavLink = { href: string; label: string };
 
-export function LandingMobileMenu({ links }: { links: NavLink[] }) {
+export function LandingMobileMenu({
+  links,
+  appHref = null,
+}: {
+  links: NavLink[];
+  appHref?: string | null;
+}) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
 
@@ -50,15 +56,24 @@ export function LandingMobileMenu({ links }: { links: NavLink[] }) {
             ))}
           </ul>
         </nav>
-        <div className="grid grid-cols-2 gap-2 mt-2 pt-3 border-t border-white/10">
-          <Link href="/login" className={`${styles.btn} ${styles.btnGhostLight}`} onClick={close}>
-            Sign in
-          </Link>
-          <Link href="/signup" className={`${styles.btn} ${styles.btnPrimary}`} onClick={close}>
-            Try free
-            <ArrowRight className={styles.arrow} aria-hidden="true" />
-          </Link>
-        </div>
+        {appHref ? (
+          <div className="mt-2 pt-3 border-t border-white/10">
+            <Link href={appHref} className={`${styles.btn} ${styles.btnPrimary} w-full justify-center`} onClick={close}>
+              Open app
+              <ArrowRight className={styles.arrow} aria-hidden="true" />
+            </Link>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-2 mt-2 pt-3 border-t border-white/10">
+            <Link href="/login" className={`${styles.btn} ${styles.btnGhostLight}`} onClick={close}>
+              Sign in
+            </Link>
+            <Link href="/signup" className={`${styles.btn} ${styles.btnPrimary}`} onClick={close}>
+              Try free
+              <ArrowRight className={styles.arrow} aria-hidden="true" />
+            </Link>
+          </div>
+        )}
       </div>
     </div>
   );

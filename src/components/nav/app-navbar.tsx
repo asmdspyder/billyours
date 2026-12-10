@@ -77,7 +77,7 @@ export function AppNavbar({ businessName, ownerName }: AppNavbarProps) {
   return (
     <>
       <header className="sticky top-0 z-40 hidden h-[60px] shrink-0 items-center gap-2 border-b border-slate-200/80 bg-white/95 px-3 text-slate-900 backdrop-blur-md md:flex lg:gap-6 lg:px-4 xl:px-5">
-        <Link href="/app/billing" aria-label="BillYours home" className="flex shrink-0 items-center gap-2">
+        <Link href="/?home=1" aria-label="BillYours home" className="flex shrink-0 items-center gap-2">
           <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-blue-600 text-white shadow-sm">
             <ReceiptText className="h-[17px] w-[17px]" aria-hidden="true" />
           </span>
@@ -141,7 +141,7 @@ export function AppNavbar({ businessName, ownerName }: AppNavbarProps) {
       </header>
 
       <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center gap-2 border-b border-slate-200/80 bg-white/95 px-3 text-slate-900 backdrop-blur-md md:hidden">
-        <Link href="/app/billing" aria-label="BillYours home" className="flex shrink-0 items-center gap-1.5">
+        <Link href="/?home=1" aria-label="BillYours home" className="flex shrink-0 items-center gap-1.5">
           <span className="flex h-8 w-8 items-center justify-center rounded-[9px] bg-blue-600 text-white shadow-sm">
             <ReceiptText className="h-4 w-4" aria-hidden="true" />
           </span>

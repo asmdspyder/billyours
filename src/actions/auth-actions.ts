@@ -47,6 +47,34 @@ export async function loginAction(
 
   const activeAccountId = memberships.length > 0 ? memberships[0].account_id : null;
 
+  // Enforce single active device per account/user (Admin SSO sessions set
+  // impersonated_by_admin_id and are intentionally exempt from this lock).
+  await sql`
+    DELETE FROM sessions
+    WHERE user_id = ${user.id}
+      AND expires_at <= NOW();
+  `;
+
+  const existingActiveSessions = await sql`
+    SELECT id
+    FROM sessions
+    WHERE (
+      user_id = ${user.id}
+      OR (${activeAccountId}::text IS NOT NULL AND active_account_id = ${activeAccountId})
+    )
+      AND expires_at > NOW()
+      AND impersonated_by_admin_id IS NULL
+    LIMIT 1;
+  `;
+
+  if (existingActiveSessions.length > 0) {
+    return {
+      success: false,
+      error:
+        "This account is already signed in on another device. Please sign out from that device first to sign in here.",
+    };
+  }
+
   await createSession(user.id, activeAccountId);
 
   // If user is Admin and has no business account, go to /admin
