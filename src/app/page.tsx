@@ -20,6 +20,7 @@ import { BrandLogo } from "@/components/landing/brand-logo";
 import { FastBillingVisual, LookupVisual, PrintVisual, WhatsAppVisual } from "@/components/landing/feature-visuals";
 import { brandFont } from "@/components/landing/fonts";
 import { HeroReceipt } from "@/components/landing/hero-receipt";
+import { InstallAppButton } from "@/components/landing/install-app-button";
 import { CatalogArt, ShareArt, StopwatchArt } from "@/components/landing/how-it-works-art";
 import { LandingMobileMenu } from "@/components/landing/landing-mobile-menu";
 import { PricingPlans } from "@/components/landing/pricing-plans";
@@ -301,12 +302,15 @@ export default async function LandingPage(props: LandingPageProps) {
                   all with zero complexity.
                 </p>
 
-                <div className={`${styles.rise} ${styles.delay2} mt-9 flex flex-col sm:flex-row gap-3`}>
+                <div className={`${styles.rise} ${styles.delay2} mt-9 flex flex-col sm:flex-row sm:flex-wrap gap-3`}>
                   {appHref ? (
-                    <Link href={appHref} className={`${styles.btn} ${styles.btnLg} ${styles.btnPrimary}`}>
-                      Open App
-                      <ArrowRight className={styles.arrow} aria-hidden="true" />
-                    </Link>
+                    <>
+                      <Link href={appHref} className={`${styles.btn} ${styles.btnLg} ${styles.btnPrimary}`}>
+                        Open App
+                        <ArrowRight className={styles.arrow} aria-hidden="true" />
+                      </Link>
+                      <InstallAppButton />
+                    </>
                   ) : (
                     <>
                       <Link href="/signup" className={`${styles.btn} ${styles.btnLg} ${styles.btnPrimary}`}>
@@ -316,6 +320,7 @@ export default async function LandingPage(props: LandingPageProps) {
                       <Link href="/login" className={`${styles.btn} ${styles.btnLg} ${styles.btnGhostLight}`}>
                         Sign in
                       </Link>
+                      <InstallAppButton />
                     </>
                   )}
                 </div>
@@ -586,12 +591,15 @@ export default async function LandingPage(props: LandingPageProps) {
               Start billing today.
             </h2>
             <p className={`${styles.lead} mt-5`}>Free to start. No credit card. Ready in 2 minutes.</p>
-            <div className="mt-10 flex flex-col sm:flex-row justify-center gap-3">
+            <div className="mt-10 flex flex-col sm:flex-row sm:flex-wrap justify-center gap-3">
               {appHref ? (
-                <Link href={appHref} className={`${styles.btn} ${styles.btnLg} ${styles.btnPrimary}`}>
-                  Open App
-                  <ArrowRight className={styles.arrow} aria-hidden="true" />
-                </Link>
+                <>
+                  <Link href={appHref} className={`${styles.btn} ${styles.btnLg} ${styles.btnPrimary}`}>
+                    Open App
+                    <ArrowRight className={styles.arrow} aria-hidden="true" />
+                  </Link>
+                  <InstallAppButton />
+                </>
               ) : (
                 <>
                   <Link href="/signup" className={`${styles.btn} ${styles.btnLg} ${styles.btnPrimary}`}>
@@ -601,6 +609,7 @@ export default async function LandingPage(props: LandingPageProps) {
                   <Link href="/login" className={`${styles.btn} ${styles.btnLg} ${styles.btnGhostLight}`}>
                     Sign in
                   </Link>
+                  <InstallAppButton />
                 </>
               )}
             </div>

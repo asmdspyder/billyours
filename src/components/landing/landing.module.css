@@ -555,6 +555,12 @@
   transform: translateX(3px);
 }
 
+@media (display-mode: standalone) {
+  .installBtn {
+    display: none !important;
+  }
+}
+
 /* ─── Hero ─────────────────────────────────────────────────────────────────── */
 
 .hero {

@@ -10,6 +10,7 @@ import { normalizePhone } from "@/lib/phone-utils";
 export interface AuthActionResult {
   success: boolean;
   error?: string;
+  requiresDeviceConfirmation?: boolean;
 }
 
 export async function loginAction(
@@ -18,6 +19,7 @@ export async function loginAction(
 ): Promise<AuthActionResult> {
   const email = (formData.get("email") as string)?.trim().toLowerCase();
   const password = formData.get("password") as string;
+  const forceTakeover = formData.get("forceTakeover") === "1";
 
   if (!email || !password) {
     return { success: false, error: "Please enter your email and password." };
@@ -47,6 +49,16 @@ export async function loginAction(
 
   const activeAccountId = memberships.length > 0 ? memberships[0].account_id : null;
 
+  // If this exact browser already holds the active session for this user (e.g., stale /login tab),
+  // reuse it and redirect straight into the app without creating a duplicate session.
+  const currentSession = await getCurrentSession();
+  if (currentSession && currentSession.user.id === user.id && !currentSession.isImpersonating) {
+    if (user.role === "ADMIN" && !activeAccountId) {
+      redirect("/admin");
+    }
+    redirect("/app/billing");
+  }
+
   // Enforce single active device per account/user (Admin SSO sessions set
   // impersonated_by_admin_id and are intentionally exempt from this lock).
   await sql`
@@ -68,11 +80,25 @@ export async function loginAction(
   `;
 
   if (existingActiveSessions.length > 0) {
-    return {
-      success: false,
-      error:
-        "This account is already signed in on another device. Please sign out from that device first to sign in here.",
-    };
+    if (!forceTakeover) {
+      return {
+        success: false,
+        requiresDeviceConfirmation: true,
+        error:
+          "This account is already signed in on another device. Log out from that device to continue here?",
+      };
+    }
+
+    // User confirmed takeover with valid credentials: log out the previous device(s)
+    // while leaving any Admin SSO impersonation sessions intact.
+    await sql`
+      DELETE FROM sessions
+      WHERE (
+        user_id = ${user.id}
+        OR (${activeAccountId}::text IS NOT NULL AND active_account_id = ${activeAccountId})
+      )
+        AND impersonated_by_admin_id IS NULL;
+    `;
   }
 
   await createSession(user.id, activeAccountId);

@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { Receipt, AlertCircle, Eye, EyeOff } from "lucide-react";
 import { loginAction } from "@/actions/auth-actions";
+import { AppConfirmDialog } from "@/components/ui/app-confirm-dialog";
 import { AppLoader } from "@/components/ui/app-loader";
 
 export function LoginForm() {
@@ -11,24 +12,52 @@ export function LoginForm() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showTakeoverConfirm, setShowTakeoverConfirm] = useState(false);
   const [isPending, startTransition] = useTransition();
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
+  const submitLogin = (forceTakeover = false) => {
     setErrorMsg(null);
-    const form = e.currentTarget;
-    const formData = new FormData(form);
+    const formData = new FormData();
+    formData.set("email", email);
+    formData.set("password", password);
+    if (forceTakeover) {
+      formData.set("forceTakeover", "1");
+    }
 
     startTransition(async () => {
       const res = await loginAction(null, formData);
       if (res && !res.success) {
-        setErrorMsg(res.error || "Invalid email or password.");
+        if (res.requiresDeviceConfirmation) {
+          setShowTakeoverConfirm(true);
+        } else {
+          setShowTakeoverConfirm(false);
+          setErrorMsg(res.error || "Invalid email or password.");
+        }
       }
     });
   };
 
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    submitLogin(false);
+  };
+
   return (
     <div className="w-full max-w-sm space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+      <AppConfirmDialog
+        open={showTakeoverConfirm}
+        title="Already signed in on another device"
+        message="This account is currently signed in on another device. Continuing here will automatically log out that other device."
+        confirmLabel={isPending ? "Signing in..." : "Log out other device & continue"}
+        cancelLabel="Cancel"
+        tone="warning"
+        isPending={isPending}
+        onConfirm={() => submitLogin(true)}
+        onCancel={() => {
+          setShowTakeoverConfirm(false);
+          setErrorMsg("Sign in cancelled. Log out from the other device or try again to switch devices.");
+        }}
+      />
       {/* Brand */}
       <div className="text-center">
         <Link href="/" className="inline-flex items-center gap-2.5 mb-6 group">
