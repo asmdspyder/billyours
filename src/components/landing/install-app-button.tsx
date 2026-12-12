@@ -17,11 +17,23 @@ type BrowserSupportKind =
   | "in-app"
   | "unsupported";
 
-type ModalKind = Exclude<BrowserSupportKind, "chromium"> | "chromium-manual";
+type ModalKind = Exclude<BrowserSupportKind, "chromium"> | "chromium-manual" | "already-installed";
+
+interface RelatedApp {
+  id?: string;
+  platform?: string;
+  url?: string;
+}
+
+interface NavigatorWithPwa extends Navigator {
+  standalone?: boolean;
+  getInstalledRelatedApps?: () => Promise<RelatedApp[]>;
+}
 
 interface PwaSnapshot {
   mounted: boolean;
   isStandalone: boolean;
+  isAlreadyInstalled: boolean;
   promptEvent: BeforeInstallPromptEvent | null;
   browserKind: BrowserSupportKind;
 }
@@ -31,6 +43,7 @@ let initialized = false;
 let snapshot: PwaSnapshot = {
   mounted: false,
   isStandalone: false,
+  isAlreadyInstalled: false,
   promptEvent: null,
   browserKind: "unsupported",
 };
@@ -104,9 +117,25 @@ function initPwaTracking() {
   });
 
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
-      // Ignore registration failures (e.g. private browsing restrictions)
-    });
+    navigator.serviceWorker
+      .register("/sw.js", { scope: "/" })
+      .then(() => navigator.serviceWorker.ready)
+      .catch(() => {
+        // Ignore registration failures (e.g. private browsing restrictions)
+      });
+  }
+
+  const nav = navigator as NavigatorWithPwa;
+  if (typeof nav.getInstalledRelatedApps === "function") {
+    nav
+      .getInstalledRelatedApps()
+      .then((apps) => {
+        if (apps && apps.length > 0) {
+          snapshot = { ...snapshot, isAlreadyInstalled: true };
+          notify();
+        }
+      })
+      .catch(() => {});
   }
 }
 
@@ -142,21 +171,32 @@ export function InstallAppButton({ className }: { className?: string }) {
   const handleInstallClick = async () => {
     setCopied(false);
 
-    if (state.promptEvent) {
-      const prompt = state.promptEvent;
+    // Give freshly registering Service Worker / beforeinstallprompt a brief window if needed
+    if (!snapshot.promptEvent && state.browserKind === "chromium") {
+      await new Promise((resolve) => window.setTimeout(resolve, 450));
+    }
+
+    const activePrompt = snapshot.promptEvent;
+    if (activePrompt) {
       try {
-        await prompt.prompt();
-        const choice = await prompt.userChoice;
+        await activePrompt.prompt();
+        const choice = await activePrompt.userChoice;
         snapshot = {
           ...snapshot,
           promptEvent: null,
           isStandalone: choice.outcome === "accepted" ? true : snapshot.isStandalone,
+          isAlreadyInstalled: choice.outcome === "accepted" ? true : snapshot.isAlreadyInstalled,
         };
         notify();
         return;
       } catch {
         // Fall through to browser-specific instructions if prompt could not be shown
       }
+    }
+
+    if (snapshot.isAlreadyInstalled) {
+      setModalKind("already-installed");
+      return;
     }
 
     if (state.browserKind === "chromium") {
@@ -241,10 +281,16 @@ export function InstallAppButton({ className }: { className?: string }) {
         tip: "Open BillYours in Google Chrome or Microsoft Edge (Android, Windows, Mac), or Safari (iPhone/iPad) to install.",
         showCopy: true,
       },
+      "already-installed": {
+        title: "BillYours Is Already Installed",
+        body: "This browser already has BillYours installed as an app.",
+        tip: "Open BillYours from your Desktop, Start Menu, App Drawer, or click the Open App icon in the browser address bar.",
+        showCopy: false,
+      },
       "chromium-manual": {
         title: "Install BillYours",
-        body: "Your browser did not open the automatic prompt (for example, if it was dismissed earlier or already pinned).",
-        tip: "Open your browser menu (⋮ or …) or click the Install icon in the address bar, then select Install BillYours / Add to Home screen.",
+        body: "Your browser did not open the automatic install popup (for example, if a shortcut/app was added before, previously dismissed, or the browser install icon is already in the address bar).",
+        tip: "Click the Install icon at the right side of your address bar, or open the browser menu (⋮ / …) → Cast, save, and share / Apps → Install BillYours.",
         showCopy: false,
       },
     };

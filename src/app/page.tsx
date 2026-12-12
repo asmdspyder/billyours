@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { getCurrentSession, SESSION_COOKIE_NAME } from "@/lib/session";
+import { SignedInRedirect } from "@/components/landing/signed-in-redirect";
 import {
   ArrowRight,
   CheckCircle2,
@@ -203,7 +203,9 @@ export default async function LandingPage(props: LandingPageProps) {
       ? resolvedSearchParams.home[0]
       : resolvedSearchParams.home;
     if (homeFlag !== "1") {
-      redirect(appHref);
+      // Return HTTP 200 on "/" so PWA manifest `start_url` checks never fail with a 307 redirect,
+      // then navigate immediately into the workspace on mount.
+      return <SignedInRedirect href={appHref} />;
     }
   }
 

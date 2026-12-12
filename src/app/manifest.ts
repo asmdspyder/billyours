@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
+    id: "/",
     name: "BillYours — Simple Billing for Every Business",
     short_name: "BillYours",
     description:
