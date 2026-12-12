@@ -3,7 +3,7 @@
 import crypto from "crypto";
 import { revalidatePath } from "next/cache";
 import { sql } from "@/db";
-import { requireActiveSubscription } from "@/lib/auth";
+import { rethrowIfNextControlFlow, requireActiveSubscription } from "@/lib/auth";
 import {
   MAX_BILLING_SPACES,
   MAX_BILLING_SPACE_NAME_LENGTH,
@@ -125,6 +125,7 @@ export async function createBillingSpaceAction(customName?: string): Promise<{
       },
     };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     console.error("[CREATE_BILLING_SPACE_ERROR]", err?.message || err);
     return { success: false, error: err?.message || "Failed to create billing space." };
   }
@@ -166,6 +167,7 @@ export async function renameBillingSpaceAction(
     revalidatePath("/app/billing");
     return { success: true, name: updated[0].name };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     console.error("[RENAME_BILLING_SPACE_ERROR]", err?.message || err);
     return { success: false, error: err?.message || "Failed to rename billing space." };
   }
@@ -201,6 +203,7 @@ export async function deleteBillingSpaceAction(
     revalidatePath("/app/billing");
     return { success: true };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     console.error("[DELETE_BILLING_SPACE_ERROR]", err?.message || err);
     return { success: false, error: err?.message || "Failed to delete billing space." };
   }
@@ -406,6 +409,7 @@ export async function syncBillingSpaceDraftAction(
     revalidatePath("/app/billing");
     return { success: true };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     console.error("[SYNC_BILLING_SPACE_ERROR]", err?.message || err);
     return { success: false, error: err?.message || "Failed to save space draft." };
   }
@@ -454,6 +458,7 @@ export async function clearBillingSpaceAction(
     revalidatePath("/app/billing");
     return { success: true };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     console.error("[CLEAR_BILLING_SPACE_ERROR]", err?.message || err);
     return { success: false, error: err?.message || "Failed to clear billing space." };
   }

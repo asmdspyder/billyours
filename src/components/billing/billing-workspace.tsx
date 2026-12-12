@@ -408,6 +408,9 @@ export function BillingWorkspace({
 
     try {
       const res = await createBillingSpaceAction();
+      if (!res) {
+        return;
+      }
       if (!res.success || !res.space) {
         if (
           res.error?.toLowerCase().includes("expired") ||
@@ -478,6 +481,10 @@ export function BillingWorkspace({
 
     try {
       const res = await renameBillingSpaceAction(targetId, trimmed);
+      if (!res) {
+        return;
+      }
+
       if (!res.success) {
         setRenameError(res.error || "Failed to rename space.");
         return;
@@ -509,6 +516,10 @@ export function BillingWorkspace({
 
     try {
       const res = await deleteBillingSpaceAction(space.id);
+      if (!res) {
+        return;
+      }
+
       if (!res.success) {
         setSubmitError(res.error || "Failed to delete billing space.");
         return;
@@ -734,6 +745,9 @@ export function BillingWorkspace({
       setIsSearchingCustomer(true);
       try {
         const res = await lookupCustomerPhoneAction(val);
+        if (!res) {
+          return;
+        }
         if (res.found && res.customer) {
           const foundName = res.customer.name;
           updateSpaceById(targetSpaceId, (sp) => ({ ...sp, customerName: foundName }));
@@ -862,6 +876,10 @@ export function BillingWorkspace({
         paymentStatus: "PAID",
         paymentMethod: targetSpace.paymentMethod,
       });
+
+      if (!res) {
+        return;
+      }
 
       if (!res.success) {
         if (

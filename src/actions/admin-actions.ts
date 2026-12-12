@@ -3,7 +3,7 @@
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import { sql } from "@/db";
-import { requirePlatformAdmin, recordAdminAuditLog } from "@/lib/auth";
+import { rethrowIfNextControlFlow, requirePlatformAdmin, recordAdminAuditLog } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -86,6 +86,7 @@ export async function adminCreateAccountAction(
     revalidatePath("/admin/accounts");
     return { success: true, accountId };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     return { success: false, error: err.message || "Failed to create account." };
   }
 }
@@ -123,6 +124,7 @@ export async function updateAccountStatusAction(
     revalidatePath("/admin");
     return { success: true };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     return { success: false, error: err.message || "Failed to update account status." };
   }
 }
@@ -168,6 +170,7 @@ export async function updateAccountSubscriptionAction(
     revalidatePath("/admin");
     return { success: true };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     return { success: false, error: err.message || "Failed to update subscription." };
   }
 }

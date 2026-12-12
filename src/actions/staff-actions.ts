@@ -2,7 +2,7 @@
 
 import crypto from "crypto";
 import { revalidatePath } from "next/cache";
-import { requireBusinessAccount } from "@/lib/auth";
+import { rethrowIfNextControlFlow, requireBusinessAccount } from "@/lib/auth";
 import { sql } from "@/db";
 import { STAFF_BILLS_PAGE_SIZE } from "@/lib/staff-constants";
 
@@ -75,6 +75,7 @@ export async function getStaffMembersAction(): Promise<{
 
     return { success: true, staff };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     console.error("Error fetching staff members:", err);
     return { success: false, error: err.message || "Failed to load staff list." };
   }
@@ -126,6 +127,7 @@ export async function createStaffMemberAction(data: {
     revalidatePath("/app/billing");
     return { success: true, staffId };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     console.error("Error creating staff member:", err);
     return { success: false, error: err.message || "Failed to create staff member." };
   }
@@ -182,6 +184,7 @@ export async function updateStaffMemberAction(
     revalidatePath("/app/billing");
     return { success: true };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     console.error("Error updating staff member:", err);
     return { success: false, error: err.message || "Failed to update staff member." };
   }
@@ -225,6 +228,7 @@ export async function deleteStaffMemberAction(
     revalidatePath("/app/billing");
     return { success: true };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     console.error("Error deleting staff member:", err);
     return { success: false, error: err.message || "Failed to delete staff member." };
   }
@@ -309,6 +313,7 @@ export async function getStaffBillsAction(
 
     return { success: true, bills, staffName, totalCount, page, totalPages };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     console.error("Error getting staff bills:", err);
     return { success: false, error: err.message || "Failed to load staff bills." };
   }

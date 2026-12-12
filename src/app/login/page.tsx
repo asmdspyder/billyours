@@ -9,7 +9,11 @@ export const metadata = {
   title: "Sign In — BillYours",
 };
 
-export default async function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ reason?: string | string[] }>;
+}) {
   const session = await getCurrentSession();
   if (session) {
     if (session.user.role === "ADMIN" && !session.account) {
@@ -17,6 +21,15 @@ export default async function LoginPage() {
     }
     redirect("/app/billing");
   }
+
+  const resolvedParams = searchParams ? await searchParams : undefined;
+  const rawReason = Array.isArray(resolvedParams?.reason)
+    ? resolvedParams?.reason[0]
+    : resolvedParams?.reason;
+  const sessionNotice =
+    rawReason === "signed_out"
+      ? "You were signed out because your account was logged in on another device, or your session ended. Please sign in again."
+      : null;
 
   return (
     <AppTypography>
@@ -32,7 +45,7 @@ export default async function LoginPage() {
         </header>
 
         <div className="flex-1 flex items-center justify-center p-5">
-          <LoginForm />
+          <LoginForm sessionNotice={sessionNotice} />
         </div>
       </div>
     </AppTypography>

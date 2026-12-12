@@ -1,7 +1,7 @@
 "use server";
 
 import { sql } from "@/db";
-import { requireAccountOwner } from "@/lib/auth";
+import { rethrowIfNextControlFlow, requireAccountOwner } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 
 export async function updateBusinessDetailsAction(
@@ -63,6 +63,7 @@ export async function updateBusinessDetailsAction(
     revalidatePath("/app/bills/[id]", "page");
     return { success: true };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     return { success: false, error: err.message || "Failed to update business details." };
   }
 }
@@ -96,6 +97,7 @@ export async function updateBillPreferencesAction(
     revalidatePath("/app/billing");
     return { success: true };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     return { success: false, error: err.message || "Failed to update billing preferences." };
   }
 }

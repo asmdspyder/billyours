@@ -2,7 +2,7 @@
 
 import crypto from "crypto";
 import { sql } from "@/db";
-import { requireActiveSubscription, requireBusinessAccount } from "@/lib/auth";
+import { rethrowIfNextControlFlow, requireActiveSubscription, requireBusinessAccount } from "@/lib/auth";
 import { formatMoney } from "@/lib/billing-calculations";
 import { revalidatePath } from "next/cache";
 
@@ -53,6 +53,7 @@ export async function createItemAction(formData: FormData): Promise<{ success: b
     revalidatePath("/app/billing");
     return { success: true };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     return { success: false, error: err.message || "Failed to create item." };
   }
 }
@@ -115,6 +116,7 @@ export async function updateItemAction(
     revalidatePath("/app/billing");
     return { success: true };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     return { success: false, error: err.message || "Failed to update item." };
   }
 }
@@ -142,6 +144,7 @@ export async function archiveItemAction(itemId: string): Promise<{ success: bool
     revalidatePath("/app/billing");
     return { success: true };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     return { success: false, error: err.message || "Failed to archive item." };
   }
 }
@@ -189,6 +192,7 @@ export async function searchCatalogItemsAction(query: string) {
       })),
     };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     return { success: false, error: err.message || "Failed to search catalog items.", items: [] };
   }
 }

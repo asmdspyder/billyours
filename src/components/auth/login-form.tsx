@@ -7,16 +7,18 @@ import { loginAction } from "@/actions/auth-actions";
 import { AppConfirmDialog } from "@/components/ui/app-confirm-dialog";
 import { AppLoader } from "@/components/ui/app-loader";
 
-export function LoginForm() {
+export function LoginForm({ sessionNotice = null }: { sessionNotice?: string | null }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [hideNotice, setHideNotice] = useState(false);
   const [showTakeoverConfirm, setShowTakeoverConfirm] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   const submitLogin = (forceTakeover = false) => {
     setErrorMsg(null);
+    setHideNotice(true);
     const formData = new FormData();
     formData.set("email", email);
     formData.set("password", password);
@@ -71,6 +73,13 @@ export function LoginForm() {
         <h1 className="text-2xl font-black text-slate-900">Welcome back</h1>
         <p className="text-slate-500 text-sm mt-1">Sign in to your billing workspace</p>
       </div>
+
+      {sessionNotice && !hideNotice && !errorMsg && (
+        <div className="p-3.5 bg-amber-50 text-amber-900 text-sm rounded-xl flex items-start gap-2.5 border border-amber-200">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+          <span>{sessionNotice}</span>
+        </div>
+      )}
 
       {errorMsg && (
         <div className="p-3.5 bg-red-50 text-red-700 text-sm rounded-xl flex items-center gap-2.5 border border-red-100">

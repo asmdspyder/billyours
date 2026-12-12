@@ -1,5 +1,6 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { getCurrentSession, SessionData } from "./session";
+import { getCurrentSession, SESSION_COOKIE_NAME, SessionData } from "./session";
 import { sql } from "@/db";
 import crypto from "crypto";
 
@@ -11,12 +12,38 @@ export class AuthorizationError extends Error {
 }
 
 /**
- * Ensures user is logged in. Redirects to /login if not.
+ * Re-throws internal Next.js control-flow errors (redirect / notFound) so Server Action
+ * try/catch blocks never swallow authentication or navigation redirects.
+ */
+export function rethrowIfNextControlFlow(err: unknown): void {
+  if (!err || typeof err !== "object") return;
+  const candidate = err as { digest?: unknown; message?: unknown };
+  if (
+    typeof candidate.digest === "string" &&
+    (candidate.digest.startsWith("NEXT_REDIRECT") || candidate.digest.startsWith("NEXT_NOT_FOUND"))
+  ) {
+    throw err;
+  }
+  if (candidate.message === "NEXT_REDIRECT" || candidate.message === "NEXT_NOT_FOUND") {
+    throw err;
+  }
+}
+
+/**
+ * Ensures user is logged in. Redirects to /login if not, preserving a signed-out
+ * indicator when the browser still held a stale or revoked session cookie.
  */
 export async function requireAuthenticatedUser(): Promise<SessionData> {
   const session = await getCurrentSession();
   if (!session) {
-    redirect("/login");
+    let hadSessionCookie = false;
+    try {
+      const cookieStore = await cookies();
+      hadSessionCookie = Boolean(cookieStore.get(SESSION_COOKIE_NAME)?.value);
+    } catch {
+      hadSessionCookie = false;
+    }
+    redirect(hadSessionCookie ? "/login?reason=signed_out" : "/login");
   }
   return session;
 }

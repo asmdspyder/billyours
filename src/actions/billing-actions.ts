@@ -2,7 +2,7 @@
 
 import crypto from "crypto";
 import { sql } from "@/db";
-import { requireActiveSubscription, requireBusinessAccount } from "@/lib/auth";
+import { rethrowIfNextControlFlow, requireActiveSubscription, requireBusinessAccount } from "@/lib/auth";
 import { calculateBillTotals } from "@/lib/billing-calculations";
 import { allocateNextBillNumber } from "@/lib/bill-sequence";
 import { normalizePhone } from "@/lib/phone-utils";
@@ -472,6 +472,7 @@ export async function completeBillAction(input: CompleteBillInput): Promise<Comp
       grandTotal: calc.grandTotal,
     };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     // 9. Concurrency race handler: If two simultaneous requests pass the initial check,
     // the database unique constraint idx_bills_account_idempotency catches the second one.
     if (err.code === "23505" && err.constraint === "idx_bills_account_idempotency" && input.idempotencyKey) {
@@ -539,6 +540,7 @@ export async function cancelBillAction(
 
     return { success: true };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     console.error("Cancel bill error:", err);
     return { success: false, error: err.message || "Failed to cancel bill." };
   }
@@ -584,6 +586,7 @@ export async function lookupCustomerPhoneAction(phone: string): Promise<{
 
     return { found: false };
   } catch (err) {
+    rethrowIfNextControlFlow(err);
     return { found: false };
   }
 }
@@ -670,6 +673,7 @@ export async function prepareBillWhatsAppShareAction(
       shareToken,
     };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     console.error("Prepare bill WhatsApp share error:", err);
     return { success: false, error: err.message || "Failed to prepare bill sharing." };
   }

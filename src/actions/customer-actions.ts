@@ -2,7 +2,7 @@
 
 import crypto from "crypto";
 import { sql } from "@/db";
-import { requireActiveSubscription, requireBusinessAccount } from "@/lib/auth";
+import { rethrowIfNextControlFlow, requireActiveSubscription, requireBusinessAccount } from "@/lib/auth";
 import { normalizePhone } from "@/lib/phone-utils";
 import { revalidatePath } from "next/cache";
 
@@ -46,6 +46,7 @@ export async function createCustomerAction(
     revalidatePath("/app/customers");
     return { success: true, customerId };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     return { success: false, error: err.message || "Failed to create customer." };
   }
 }
@@ -105,6 +106,7 @@ export async function updateCustomerAction(
     revalidatePath("/app/customers");
     return { success: true };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     return { success: false, error: err.message || "Failed to update customer." };
   }
 }
@@ -132,6 +134,7 @@ export async function archiveCustomerAction(
     revalidatePath("/app/customers");
     return { success: true };
   } catch (err: any) {
+    rethrowIfNextControlFlow(err);
     return { success: false, error: err.message || "Failed to archive customer." };
   }
 }
