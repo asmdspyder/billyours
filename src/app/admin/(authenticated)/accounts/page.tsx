@@ -33,6 +33,11 @@ export default async function AdminAccountsPage(props: AdminAccountsPageProps) {
       status,
       subscription_status,
       subscription_plan,
+      billing_frequency,
+      razorpay_subscription_id,
+      razorpay_subscription_status,
+      last_payment_id,
+      cancel_at_period_end,
       trial_starts_at,
       trial_ends_at,
       subscription_starts_at,
@@ -94,8 +99,19 @@ export default async function AdminAccountsPage(props: AdminAccountsPageProps) {
                 </span>
               </div>
               <div className="flex items-center justify-between text-xs text-slate-500 mb-3 pt-2 border-t border-slate-50">
-                <span>Sub: <strong className="text-slate-800">{acc.subscription_status}</strong></span>
-                <span>Trial ends: {new Date(acc.trial_ends_at).toLocaleDateString("en-IN")}</span>
+                <span>
+                  Sub: <strong className="text-slate-800">{acc.subscription_status}</strong>
+                  {(acc.billing_frequency || acc.subscription_plan) && (
+                    <span className="text-[11px] text-blue-600 ml-1">
+                      ({acc.billing_frequency || acc.subscription_plan})
+                    </span>
+                  )}
+                </span>
+                <span>
+                  {acc.subscription_status === "ACTIVE" && acc.subscription_ends_at
+                    ? `Renews/Ends: ${new Date(acc.subscription_ends_at).toLocaleDateString("en-IN")}`
+                    : `Trial ends: ${new Date(acc.trial_ends_at).toLocaleDateString("en-IN")}`}
+                </span>
               </div>
               <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-50">
                 <form action={startImpersonationAction.bind(null, acc.id)} className="flex-1">
@@ -128,7 +144,7 @@ export default async function AdminAccountsPage(props: AdminAccountsPageProps) {
                 <th className="px-4 py-3">Owner Contact</th>
                 <th className="px-4 py-3">Account Status</th>
                 <th className="px-4 py-3">Subscription</th>
-                <th className="px-4 py-3">Trial Expiry</th>
+                <th className="px-4 py-3">Expiry / Period End</th>
                 <th className="px-4 py-3">Created</th>
                 <th className="px-4 py-3 text-right">SSO / Actions</th>
               </tr>
@@ -164,12 +180,22 @@ export default async function AdminAccountsPage(props: AdminAccountsPageProps) {
                   </td>
                   <td className="px-4 py-3 text-xs">
                     <span className="font-semibold text-slate-800">{acc.subscription_status}</span>
-                    {acc.subscription_plan && (
-                      <span className="text-[11px] text-slate-400 ml-1">({acc.subscription_plan})</span>
+                    {(acc.billing_frequency || acc.subscription_plan) && (
+                      <span className="text-[11px] text-blue-600 font-medium ml-1">
+                        ({acc.billing_frequency || acc.subscription_plan})
+                      </span>
+                    )}
+                    {acc.razorpay_subscription_status && (
+                      <div className="text-[10px] text-slate-400 capitalize">
+                        Gateway: {acc.razorpay_subscription_status}
+                        {acc.cancel_at_period_end ? " · Cancels at end" : ""}
+                      </div>
                     )}
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-600 whitespace-nowrap">
-                    {new Date(acc.trial_ends_at).toLocaleDateString("en-IN")}
+                    {acc.subscription_status === "ACTIVE" && acc.subscription_ends_at
+                      ? new Date(acc.subscription_ends_at).toLocaleDateString("en-IN")
+                      : new Date(acc.trial_ends_at).toLocaleDateString("en-IN")}
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">
                     {new Date(acc.created_at).toLocaleDateString("en-IN")}

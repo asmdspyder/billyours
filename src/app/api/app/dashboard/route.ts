@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/db";
-import { requireBusinessAccount } from "@/lib/auth";
+import { checkSubscriptionStatus, requireApiBusinessAccount } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -8,7 +8,17 @@ const presets = ["today", "yesterday", "this_month", "last_month"] as const;
 type Preset = (typeof presets)[number];
 
 export async function GET(request: NextRequest) {
-  const session = await requireBusinessAccount();
+  const auth = await requireApiBusinessAccount();
+  if (auth.errorResponse) return auth.errorResponse;
+  const session = auth.session;
+
+  const subStatus = checkSubscriptionStatus(session.account);
+  if (subStatus.isExpired && !session.isImpersonating) {
+    return NextResponse.json(
+      { error: subStatus.message || "Subscription expired.", code: "SUBSCRIPTION_EXPIRED" },
+      { status: 403 }
+    );
+  }
   const accountId = session.account.id;
   const timezone = session.account.timezone || "Asia/Kolkata";
   const params = request.nextUrl.searchParams;

@@ -131,8 +131,8 @@ const FAQS = [
     a: "Free gives you up to 50 bills per month — perfect for very small operations. Monthly/Yearly removes all limits and includes full customer history, sales dashboard, and priority support.",
   },
   {
-    q: "What happens after my 10-day free trial?",
-    a: "Your account enters renewal status and past records stay safe. Simply contact our setup team at 7904561269 or 7845418030 to activate your Monthly (₹299/mo) or Yearly (₹2,999/yr) plan.",
+    q: "What happens after my 7-day free trial?",
+    a: "Your account enters renewal status and past records stay safe. Simply subscribe directly from your Settings or expired screen to Monthly (₹299/mo) or Yearly (₹2,999/yr), or contact our setup team at 7904561269 or 7845418030.",
   },
   {
     q: "Can I apply GST to bills?",
@@ -307,7 +307,7 @@ export default async function LandingPage(props: LandingPageProps) {
         offers: [
           {
             "@type": "Offer",
-            name: "10-Day Free Trial",
+            name: "7-Day Free Trial",
             price: "0",
             priceCurrency: "INR",
             availability: "https://schema.org/InStock",
@@ -360,7 +360,7 @@ export default async function LandingPage(props: LandingPageProps) {
           <span className={styles.stripDot} aria-hidden="true" />
           <span>
             <span className="hidden sm:inline">Start with our </span>
-            <strong className="font-semibold text-white">10-day full access trial</strong>
+            <strong className="font-semibold text-white">7-day full access trial</strong>
             <span className="hidden sm:inline"> — no card required</span>
           </span>
           <a href="#pricing" className={styles.stripLink}>
@@ -692,11 +692,11 @@ export default async function LandingPage(props: LandingPageProps) {
               className="mx-auto text-center"
               eyebrow="Pricing"
               title="Simple, honest pricing."
-              copy="Start with our 10-day full access trial. Choose a paid plan for dedicated assisted setup."
+              copy="Start with our 7-day full access trial. Choose Monthly or Yearly anytime."
             />
 
             <div className="mt-16 max-w-5xl mx-auto">
-              <PricingPlans />
+              <PricingPlans isSignedIn={Boolean(session?.account)} />
             </div>
           </div>
         </section>

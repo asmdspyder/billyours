@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Store, Receipt, ShieldCheck, CheckCircle2, AlertCircle, Building2, HelpCircle } from "lucide-react";
+import { Store, Receipt, CheckCircle2, AlertCircle, Building2, HelpCircle } from "lucide-react";
 import { updateBusinessDetailsAction, updateBillPreferencesAction } from "@/actions/settings-actions";
 import { INDIAN_STATES } from "@/lib/billing-calculations";
 import { AppSelect } from "@/components/ui/app-select";
@@ -34,14 +34,9 @@ interface SettingsFormProps {
     name: string;
     email: string;
   };
-  subscriptionInfo: {
-    status: string;
-    daysRemaining: number;
-    trialEndsAt: string;
-  };
 }
 
-export function SettingsForm({ account, user, subscriptionInfo }: SettingsFormProps) {
+export function SettingsForm({ account, user }: SettingsFormProps) {
   const [bizMessage, setBizMessage] = useState<string | null>(null);
   const [prefMessage, setPrefMessage] = useState<string | null>(null);
   const [isBizPending, startBizTransition] = useTransition();
@@ -416,35 +411,6 @@ export function SettingsForm({ account, user, subscriptionInfo }: SettingsFormPr
             </button>
           </div>
         </form>
-      </div>
-
-      {/* 3. Account & Subscription Info */}
-      <div className="lg:col-span-12 bg-white p-5 md:p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
-        <div className="flex items-center gap-2 pb-3 border-b border-slate-100">
-          <ShieldCheck className="w-5 h-5 text-blue-600" />
-          <h2 className="font-bold text-base text-slate-900">Subscription & Account</h2>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
-          <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-            <span className="text-[11px] font-semibold text-slate-400 uppercase">Status</span>
-            <p className="font-bold text-sm text-slate-900 mt-0.5">
-              {subscriptionInfo.status === "TRIAL"
-                ? `10-Day Free Trial (${subscriptionInfo.daysRemaining} days left)`
-                : subscriptionInfo.status}
-            </p>
-          </div>
-
-          <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-            <span className="text-[11px] font-semibold text-slate-400 uppercase">Valid Until</span>
-            <p className="font-bold text-sm text-slate-900 mt-0.5">{subscriptionInfo.trialEndsAt}</p>
-          </div>
-
-          <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-            <span className="text-[11px] font-semibold text-slate-400 uppercase">Account Owner</span>
-            <p className="font-bold text-sm text-slate-900 mt-0.5 truncate">{user.email}</p>
-          </div>
-        </div>
       </div>
     </div>
   );

@@ -4,10 +4,8 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
-  Store,
   ExternalLink,
   ShieldAlert,
-  Calendar,
   CheckCircle2,
   AlertTriangle,
   Ban,
@@ -16,8 +14,11 @@ import {
   Receipt,
   Users,
   Package,
+  CreditCard,
+  XCircle,
 } from "lucide-react";
 import {
+  adminCancelRazorpaySubscriptionAction,
   startImpersonationAction,
   updateAccountStatusAction,
   updateAccountSubscriptionAction,
@@ -37,7 +38,18 @@ interface AccountDetails {
   status: "ACTIVE" | "SUSPENDED" | "ARCHIVED";
   subscriptionStatus: "TRIAL" | "ACTIVE" | "EXPIRED";
   subscriptionPlan?: string | null;
+  billingFrequency?: string | null;
+  razorpayCustomerId?: string | null;
+  razorpaySubscriptionId?: string | null;
+  razorpayPlanId?: string | null;
+  razorpaySubscriptionStatus?: string | null;
+  lastPaymentId?: string | null;
+  lastPaymentAt?: string | null;
+  cancelAtPeriodEnd?: boolean;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
   trialEndsAt: string;
+  subscriptionStartsAt?: string | null;
   subscriptionEndsAt?: string | null;
   createdAt: string;
   archivedAt?: string | null;
@@ -48,6 +60,19 @@ interface AccountStats {
   totalSales: string;
   totalCustomers: number;
   totalItems: number;
+}
+
+interface SubscriptionPaymentEntry {
+  id: string;
+  razorpayPaymentId: string;
+  razorpaySubscriptionId?: string | null;
+  billingFrequency?: string | null;
+  amountPaise: number;
+  currency: string;
+  status: string;
+  method?: string | null;
+  paidAt?: string | null;
+  createdAt: string;
 }
 
 interface AuditLogEntry {
@@ -61,20 +86,36 @@ interface AuditLogEntry {
 interface AccountManagementViewProps {
   account: AccountDetails;
   stats: AccountStats;
+  payments?: SubscriptionPaymentEntry[];
   auditLogs: AuditLogEntry[];
+}
+
+function toDateInputValue(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toISOString().slice(0, 10);
 }
 
 export function AccountManagementView({
   account,
   stats,
+  payments = [],
   auditLogs,
 }: AccountManagementViewProps) {
   const [isPending, startTransition] = useTransition();
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [customTrialDate, setCustomTrialDate] = useState(() =>
+    toDateInputValue(account.trialEndsAt)
+  );
+  const [customSubDate, setCustomSubDate] = useState(() =>
+    toDateInputValue(account.subscriptionEndsAt)
+  );
   const [pendingAction, setPendingAction] = useState<
     | { type: "status"; newStatus: "ACTIVE" | "SUSPENDED" | "ARCHIVED" }
     | { type: "expire" }
+    | { type: "cancel_rzp"; cancelAtCycleEnd: boolean }
     | { type: "impersonate" }
     | null
   >(null);
@@ -123,6 +164,7 @@ export function AccountManagementView({
       const res = await updateAccountSubscriptionAction(account.id, {
         subscriptionStatus: "ACTIVE",
         subscriptionPlan: plan,
+        subscriptionStartsAt: new Date().toISOString(),
         subscriptionEndsAt: endsAt,
       });
       if (res.success) {
@@ -130,6 +172,35 @@ export function AccountManagementView({
         window.location.reload();
       } else {
         setErrorMsg(res.error || "Failed to activate subscription.");
+      }
+    });
+  };
+
+  const handleSaveCustomDates = (e: React.FormEvent) => {
+    e.preventDefault();
+    startTransition(async () => {
+      const nextTrialIso = customTrialDate
+        ? new Date(`${customTrialDate}T23:59:59.000Z`).toISOString()
+        : undefined;
+      const nextSubIso = customSubDate
+        ? new Date(`${customSubDate}T23:59:59.000Z`).toISOString()
+        : null;
+
+      const res = await updateAccountSubscriptionAction(account.id, {
+        subscriptionStatus: account.subscriptionStatus,
+        subscriptionPlan:
+          account.subscriptionPlan === "MONTHLY" || account.subscriptionPlan === "YEARLY"
+            ? account.subscriptionPlan
+            : null,
+        trialEndsAt: nextTrialIso,
+        subscriptionEndsAt: nextSubIso,
+      });
+
+      if (res.success) {
+        setFeedbackMsg("Expiry dates updated.");
+        window.location.reload();
+      } else {
+        setErrorMsg(res.error || "Failed to update expiry dates.");
       }
     });
   };
@@ -152,6 +223,23 @@ export function AccountManagementView({
         window.location.reload();
       } else {
         setErrorMsg(res.error || "Failed to expire subscription.");
+      }
+    });
+  };
+
+  const executeCancelRazorpay = (cancelAtCycleEnd: boolean) => {
+    startTransition(async () => {
+      const res = await adminCancelRazorpaySubscriptionAction(account.id, cancelAtCycleEnd);
+      setPendingAction(null);
+      if (res.success) {
+        setFeedbackMsg(
+          cancelAtCycleEnd
+            ? "Razorpay subscription scheduled to cancel at period end."
+            : "Razorpay subscription cancelled immediately."
+        );
+        window.location.reload();
+      } else {
+        setErrorMsg(res.error || "Failed to cancel Razorpay subscription.");
       }
     });
   };
@@ -186,10 +274,22 @@ export function AccountManagementView({
       ? {
           title: "Expire subscription immediately?",
           message:
-            "Are you sure you want to expire this account's subscription/trial immediately? The business user will be blocked and will see the admin contact popup.",
+            "Are you sure you want to expire this account's subscription/trial immediately? The business user will be blocked until renewed.",
           confirmLabel: isPending ? "Expiring..." : "Expire now",
           tone: "danger",
           onConfirm: executeExpireSubscription,
+        }
+      : pendingAction?.type === "cancel_rzp"
+      ? {
+          title: pendingAction.cancelAtCycleEnd
+            ? "Cancel Razorpay auto-renewal at period end?"
+            : "Cancel Razorpay subscription immediately?",
+          message: pendingAction.cancelAtCycleEnd
+            ? "The recurring mandate in Razorpay will stop after the current billing period. The customer keeps access until the paid-through date."
+            : "This immediately cancels the Razorpay subscription and revokes paid access.",
+          confirmLabel: isPending ? "Cancelling..." : "Confirm Cancel",
+          tone: "danger",
+          onConfirm: () => executeCancelRazorpay(pendingAction.cancelAtCycleEnd),
         }
       : pendingAction?.type === "impersonate"
       ? {
@@ -235,7 +335,7 @@ export function AccountManagementView({
       {/* Top Header Card */}
       <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-black text-slate-900">{account.businessName}</h1>
             <span
               className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
@@ -250,6 +350,9 @@ export function AccountManagementView({
             </span>
             <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700">
               {account.subscriptionStatus}
+              {account.billingFrequency || account.subscriptionPlan
+                ? ` · ${account.billingFrequency || account.subscriptionPlan}`
+                : ""}
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
@@ -263,7 +366,7 @@ export function AccountManagementView({
           <button
             onClick={handleImpersonate}
             disabled={isPending}
-            className="flex items-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs rounded-xl shadow-sm transition-colors"
+            className="flex items-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs rounded-xl shadow-sm transition-colors cursor-pointer"
           >
             <ShieldAlert className="w-4 h-4" />
             <span>Open Account (Support Mode)</span>
@@ -313,20 +416,66 @@ export function AccountManagementView({
         <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
           <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
             <Clock className="w-4 h-4 text-blue-600" />
-            <h2 className="font-bold text-sm text-slate-900">Subscription & Trial Management</h2>
+            <h2 className="font-bold text-sm text-slate-900">Subscription &amp; Trial Management</h2>
           </div>
 
-          <div className="text-xs space-y-1 text-slate-600">
+          <div className="text-xs space-y-1.5 text-slate-600 bg-slate-50 rounded-xl p-3 border border-slate-100">
             <p>
-              <strong>Status:</strong> {account.subscriptionStatus}
+              <strong>App Status:</strong> {account.subscriptionStatus}{" "}
+              {(account.billingFrequency || account.subscriptionPlan) && (
+                <span className="font-semibold text-blue-700">
+                  ({account.billingFrequency || account.subscriptionPlan})
+                </span>
+              )}
             </p>
             <p>
               <strong>Trial Ends:</strong> {new Date(account.trialEndsAt).toLocaleString("en-IN")}
             </p>
+            {account.subscriptionStartsAt && (
+              <p>
+                <strong>Period Starts:</strong>{" "}
+                {new Date(account.subscriptionStartsAt).toLocaleString("en-IN")}
+              </p>
+            )}
             {account.subscriptionEndsAt && (
               <p>
                 <strong>Subscription Ends:</strong>{" "}
                 {new Date(account.subscriptionEndsAt).toLocaleString("en-IN")}
+              </p>
+            )}
+            {account.razorpaySubscriptionId && (
+              <p>
+                <strong>Razorpay Sub ID:</strong>{" "}
+                <span className="font-mono text-[11px]">{account.razorpaySubscriptionId}</span>
+              </p>
+            )}
+            {account.razorpayPlanId && (
+              <p>
+                <strong>Razorpay Plan ID:</strong>{" "}
+                <span className="font-mono text-[11px]">{account.razorpayPlanId}</span>
+              </p>
+            )}
+            {account.razorpaySubscriptionStatus && (
+              <p>
+                <strong>Gateway Status:</strong>{" "}
+                <span className="uppercase font-semibold">{account.razorpaySubscriptionStatus}</span>
+                {account.cancelAtPeriodEnd ? " (Cancels at period end)" : ""}
+              </p>
+            )}
+            {account.lastPaymentId && (
+              <p>
+                <strong>Last Payment ID:</strong>{" "}
+                <span className="font-mono text-[11px]">{account.lastPaymentId}</span>
+                {account.lastPaymentAt
+                  ? ` (${new Date(account.lastPaymentAt).toLocaleDateString("en-IN")})`
+                  : ""}
+              </p>
+            )}
+            {account.cancelledAt && (
+              <p className="text-amber-700">
+                <strong>Cancelled At:</strong>{" "}
+                {new Date(account.cancelledAt).toLocaleString("en-IN")}
+                {account.cancellationReason ? ` — ${account.cancellationReason}` : ""}
               </p>
             )}
           </div>
@@ -339,14 +488,14 @@ export function AccountManagementView({
               <button
                 onClick={() => handleExtendTrial(7)}
                 disabled={isPending}
-                className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-xs rounded-lg transition-colors"
+                className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-xs rounded-lg transition-colors cursor-pointer"
               >
                 + Extend Trial (7 Days)
               </button>
               <button
                 onClick={() => handleExtendTrial(30)}
                 disabled={isPending}
-                className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-xs rounded-lg transition-colors"
+                className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-xs rounded-lg transition-colors cursor-pointer"
               >
                 + Extend Trial (30 Days)
               </button>
@@ -361,23 +510,87 @@ export function AccountManagementView({
               <button
                 onClick={() => handleActivateSubscription("MONTHLY")}
                 disabled={isPending}
-                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-lg transition-colors shadow-xs"
+                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-lg transition-colors shadow-xs cursor-pointer"
               >
                 Activate Monthly (₹299/mo)
               </button>
               <button
                 onClick={() => handleActivateSubscription("YEARLY")}
                 disabled={isPending}
-                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-lg transition-colors shadow-xs"
+                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-lg transition-colors shadow-xs cursor-pointer"
               >
                 Activate Yearly (₹2,999/yr)
               </button>
             </div>
           </div>
 
+          {/* Custom Expiry Date Editor */}
+          <form onSubmit={handleSaveCustomDates} className="space-y-2 pt-2 border-t border-slate-100">
+            <p className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+              Adjust Expiry Dates
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  Trial Expiry Date
+                </label>
+                <input
+                  type="date"
+                  value={customTrialDate}
+                  onChange={(e) => setCustomTrialDate(e.target.value)}
+                  className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  Subscription Expiry Date
+                </label>
+                <input
+                  type="date"
+                  value={customSubDate}
+                  onChange={(e) => setCustomSubDate(e.target.value)}
+                  className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={isPending}
+              className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+            >
+              Save Expiry Dates
+            </button>
+          </form>
+
+          {account.razorpaySubscriptionId && (
+            <div className="space-y-2 pt-2 border-t border-slate-100">
+              <p className="text-[11px] font-bold text-amber-700 uppercase tracking-wider">
+                Razorpay Gateway Controls
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() => setPendingAction({ type: "cancel_rzp", cancelAtCycleEnd: true })}
+                  disabled={isPending}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold text-xs rounded-lg transition-colors cursor-pointer"
+                >
+                  <XCircle className="w-3.5 h-3.5" />
+                  <span>Cancel RZP at Period End</span>
+                </button>
+                <button
+                  onClick={() => setPendingAction({ type: "cancel_rzp", cancelAtCycleEnd: false })}
+                  disabled={isPending}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-semibold text-xs rounded-lg transition-colors cursor-pointer"
+                >
+                  <XCircle className="w-3.5 h-3.5" />
+                  <span>Cancel RZP Immediately</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="space-y-2 pt-2 border-t border-slate-100">
             <p className="text-[11px] font-bold text-red-600 uppercase tracking-wider">
-              Immediate Expiry (Test & Revoke)
+              Immediate Expiry (Deactivate Access)
             </p>
             <div className="flex flex-wrap gap-2">
               <button
@@ -395,7 +608,7 @@ export function AccountManagementView({
         <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
           <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
             <AlertTriangle className="w-4 h-4 text-blue-600" />
-            <h2 className="font-bold text-sm text-slate-900">Account Access & Lifecycle</h2>
+            <h2 className="font-bold text-sm text-slate-900">Account Access &amp; Lifecycle</h2>
           </div>
 
           <p className="text-xs text-slate-600">
@@ -407,7 +620,7 @@ export function AccountManagementView({
               <button
                 onClick={() => handleStatusChange("ACTIVE")}
                 disabled={isPending}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white font-bold text-xs rounded-lg transition-colors"
+                className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white font-bold text-xs rounded-lg transition-colors cursor-pointer"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>Reactivate / Activate Account</span>
@@ -418,7 +631,7 @@ export function AccountManagementView({
               <button
                 onClick={() => handleStatusChange("SUSPENDED")}
                 disabled={isPending}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-lg transition-colors"
+                className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-lg transition-colors cursor-pointer"
               >
                 <Ban className="w-4 h-4" />
                 <span>Suspend Account</span>
@@ -429,7 +642,7 @@ export function AccountManagementView({
               <button
                 onClick={() => handleStatusChange("ARCHIVED")}
                 disabled={isPending}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-slate-100 hover:bg-red-50 text-slate-700 hover:text-red-600 font-semibold text-xs rounded-lg transition-colors border border-slate-200"
+                className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-slate-100 hover:bg-red-50 text-slate-700 hover:text-red-600 font-semibold text-xs rounded-lg transition-colors border border-slate-200 cursor-pointer"
               >
                 <Archive className="w-4 h-4" />
                 <span>Archive Account (Soft Delete)</span>
@@ -437,6 +650,75 @@ export function AccountManagementView({
             )}
           </div>
         </div>
+      </div>
+
+      {/* Subscription Payments History */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden space-y-3">
+        <div className="p-4 border-b border-slate-100 flex items-center gap-2">
+          <CreditCard className="w-4 h-4 text-blue-600" />
+          <div>
+            <h2 className="font-bold text-sm text-slate-900">Subscription Payment History</h2>
+            <p className="text-xs text-slate-400">
+              Verified Razorpay subscription charges and payment events for this tenant.
+            </p>
+          </div>
+        </div>
+
+        {payments.length === 0 ? (
+          <div className="p-6 text-center text-slate-400 text-xs">
+            No Razorpay subscription payments recorded for this account yet.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="table-edge-inset w-full min-w-[640px] lg:min-w-0 text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-semibold">
+                <tr>
+                  <th className="px-4 py-2.5">Date</th>
+                  <th className="px-4 py-2.5">Plan</th>
+                  <th className="px-4 py-2.5">Amount</th>
+                  <th className="px-4 py-2.5">Method</th>
+                  <th className="px-4 py-2.5">Status</th>
+                  <th className="px-4 py-2.5">Payment ID</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {payments.map((p) => (
+                  <tr key={p.id} className="hover:bg-slate-50/60">
+                    <td className="px-4 py-2.5 text-slate-700 whitespace-nowrap">
+                      {new Date(p.paidAt || p.createdAt).toLocaleString("en-IN", {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })}
+                    </td>
+                    <td className="px-4 py-2.5 font-semibold text-slate-800">
+                      {p.billingFrequency || "—"}
+                    </td>
+                    <td className="px-4 py-2.5 font-bold text-slate-900">
+                      ₹{(p.amountPaise / 100).toLocaleString("en-IN")}
+                    </td>
+                    <td className="px-4 py-2.5 uppercase text-slate-600">{p.method || "—"}</td>
+                    <td className="px-4 py-2.5">
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          p.status === "captured" || p.status === "authorized"
+                            ? "bg-green-50 text-green-700"
+                            : p.status === "failed"
+                            ? "bg-red-50 text-red-700"
+                            : "bg-slate-100 text-slate-600"
+                        }`}
+                      >
+                        {p.status}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-[11px] text-slate-500">
+                      {p.razorpayPaymentId}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Audit Log Table */}

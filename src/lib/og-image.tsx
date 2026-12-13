@@ -129,7 +129,7 @@ export function createBillYoursOgImage(): ImageResponse {
             "WhatsApp Receipts",
             "58mm / 80mm & A4 Print",
             "Optional GST",
-            "10-Day Free Trial",
+            "7-Day Free Trial",
           ].map((label) => (
             <div
               key={label}

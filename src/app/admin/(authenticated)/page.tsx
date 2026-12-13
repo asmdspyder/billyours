@@ -42,7 +42,10 @@ export default async function AdminOverviewPage() {
       business_type,
       status,
       subscription_status,
+      subscription_plan,
+      razorpay_subscription_status,
       trial_ends_at,
+      subscription_ends_at,
       created_at
     FROM business_accounts
     ORDER BY created_at DESC
@@ -222,8 +225,19 @@ export default async function AdminOverviewPage() {
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-600">
                     <span className="font-semibold">{acc.subscription_status}</span>
+                    {acc.subscription_plan && (
+                      <span className="text-[11px] text-blue-600 font-medium ml-1">
+                        ({acc.subscription_plan})
+                      </span>
+                    )}
                     <span className="text-[11px] text-slate-400 ml-1">
-                      (until {new Date(acc.trial_ends_at).toLocaleDateString("en-IN")})
+                      (until{" "}
+                      {new Date(
+                        acc.subscription_status === "ACTIVE" && acc.subscription_ends_at
+                          ? acc.subscription_ends_at
+                          : acc.trial_ends_at
+                      ).toLocaleDateString("en-IN")}
+                      )
                     </span>
                   </td>
                   <td className="px-4 py-3 text-slate-500 text-xs whitespace-nowrap">

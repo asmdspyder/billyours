@@ -10,15 +10,27 @@ import { AppTypography } from "@/components/app-typography";
 export const metadata: Metadata = createPublicPageMetadata({
   title: "Start Free — BillYours",
   description:
-    "Create your free BillYours account in 2 minutes. Get a 10-day full access trial for fast billing, thermal printing, and WhatsApp receipts.",
+    "Create your free BillYours account in 2 minutes. Get a 7-day full access trial for fast billing, thermal printing, and WhatsApp receipts.",
   path: "/signup",
 });
 
-export default async function SignupPage() {
+interface SignupPageProps {
+  searchParams?: Promise<{ plan?: string | string[] }>;
+}
+
+export default async function SignupPage(props: SignupPageProps) {
   const session = await getCurrentSession();
   if (session) {
     redirect("/app/billing");
   }
+
+  const resolvedParams = props.searchParams ? await props.searchParams : {};
+  const rawPlan = Array.isArray(resolvedParams.plan)
+    ? resolvedParams.plan[0]
+    : resolvedParams.plan;
+  const upperPlan = rawPlan?.trim().toUpperCase();
+  const initialPlan: "TRIAL" | "MONTHLY" | "YEARLY" =
+    upperPlan === "MONTHLY" || upperPlan === "YEARLY" ? upperPlan : "TRIAL";
 
   return (
     <AppTypography>
@@ -33,7 +45,7 @@ export default async function SignupPage() {
         </header>
 
         <div className="flex-1 flex items-start sm:items-center justify-center px-5 py-8">
-          <SignupForm />
+          <SignupForm initialPlan={initialPlan} />
         </div>
       </div>
     </AppTypography>

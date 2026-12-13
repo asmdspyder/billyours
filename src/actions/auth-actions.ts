@@ -121,6 +121,8 @@ export async function signupAction(
   const password = formData.get("password") as string;
   const businessType = (formData.get("businessType") as string)?.trim() || "retail";
   const businessPhone = (formData.get("phone") as string)?.trim();
+  const rawPlan = (formData.get("selectedPlan") as string)?.trim().toUpperCase();
+  const selectedPlan = rawPlan === "MONTHLY" || rawPlan === "YEARLY" ? rawPlan : "TRIAL";
 
   if (!businessName || !ownerName || !email || !password) {
     return { success: false, error: "Please fill in all required fields." };
@@ -144,7 +146,7 @@ export async function signupAction(
 
   const passwordHash = await bcrypt.hash(password, 10);
   const now = new Date();
-  const trialDays = Number(process.env.DEFAULT_TRIAL_DAYS) || 10;
+  const trialDays = Number(process.env.DEFAULT_TRIAL_DAYS) || 7;
   const trialEnds = new Date(now.getTime() + trialDays * 24 * 60 * 60 * 1000);
 
   // Atomic creation of user, business tenant, membership, sequence, default staff, and default billing space
@@ -204,6 +206,10 @@ export async function signupAction(
 
   // Create session and set cookie
   await createSession(userId, accountId);
+
+  if (selectedPlan === "MONTHLY" || selectedPlan === "YEARLY") {
+    redirect(`/app/settings?checkout=${selectedPlan}#subscription`);
+  }
 
   redirect("/app/billing?welcome=true");
 }

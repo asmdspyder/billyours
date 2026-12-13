@@ -7,7 +7,14 @@ import { signupAction } from "@/actions/auth-actions";
 import { AppLoader } from "@/components/ui/app-loader";
 import { AppSelect } from "@/components/ui/app-select";
 
-export function SignupForm() {
+type SignupPlanChoice = "TRIAL" | "MONTHLY" | "YEARLY";
+
+interface SignupFormProps {
+  initialPlan?: SignupPlanChoice;
+}
+
+export function SignupForm({ initialPlan = "TRIAL" }: SignupFormProps) {
+  const [selectedPlan, setSelectedPlan] = useState<SignupPlanChoice>(initialPlan);
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -17,6 +24,7 @@ export function SignupForm() {
     setErrorMsg(null);
     const form = e.currentTarget;
     const formData = new FormData(form);
+    formData.set("selectedPlan", selectedPlan);
 
     startTransition(async () => {
       const res = await signupAction(null, formData);
@@ -42,6 +50,39 @@ export function SignupForm() {
         <p className="text-slate-500 text-sm mt-1">Set up your shop and start billing in 2 minutes</p>
       </div>
 
+      {/* Plan Choice: Free Trial (No card) or Direct Paid Plan */}
+      <div className="space-y-1.5">
+        <span className="block text-xs font-semibold text-slate-500 uppercase tracking-wider">
+          Choose how to start
+        </span>
+        <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1">
+          {(
+            [
+              { value: "TRIAL", title: "7-Day Trial", sub: "Free" },
+              { value: "MONTHLY", title: "Monthly", sub: "₹299/mo" },
+              { value: "YEARLY", title: "Yearly", sub: "₹2,999/yr" },
+            ] as const
+          ).map((opt) => {
+            const active = selectedPlan === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setSelectedPlan(opt.value)}
+                className={`rounded-lg px-2 py-2 text-center transition-all cursor-pointer ${
+                  active
+                    ? "bg-white text-blue-600 shadow-xs font-bold"
+                    : "text-slate-600 hover:text-slate-900 font-medium"
+                }`}
+              >
+                <span className="block text-[11px] leading-tight">{opt.title}</span>
+                <span className="block text-[10px] text-slate-400 mt-0.5">{opt.sub}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {errorMsg && (
         <div className="p-3.5 bg-red-50 text-red-700 text-sm rounded-xl flex items-center gap-2.5 border border-red-100">
           <AlertCircle className="w-4 h-4 shrink-0" />
@@ -50,6 +91,7 @@ export function SignupForm() {
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
+        <input type="hidden" name="selectedPlan" value={selectedPlan} />
         <div className="space-y-1.5">
           <label htmlFor="signup-business-name" className="block text-sm font-semibold text-slate-700">
             Business / Shop Name *
@@ -155,19 +197,25 @@ export function SignupForm() {
         <button
           type="submit"
           disabled={isPending}
-          className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl shadow-md shadow-blue-500/20 transition-all flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
+          className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl shadow-md shadow-blue-500/20 transition-all flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
         >
           {isPending ? (
             <AppLoader size="sm" tone="current" label="Setting up your shop..." />
+          ) : selectedPlan === "MONTHLY" ? (
+            "Create Account & Subscribe ₹299/mo"
+          ) : selectedPlan === "YEARLY" ? (
+            "Create Account & Subscribe ₹2,999/yr"
           ) : (
-            "Create Account & Start 10-Day Free Trial"
+            "Create Account & Start 7-Day Free Trial"
           )}
         </button>
       </form>
 
       <div className="flex items-center justify-center gap-2 text-xs text-slate-400">
         <ShieldCheck className="w-3.5 h-3.5 text-green-500" />
-        10-day full access · No credit card needed
+        {selectedPlan === "TRIAL"
+          ? "7-day full access · No payment details needed"
+          : "Secure recurring billing via Razorpay"}
       </div>
 
       <p className="text-center text-sm text-slate-500 border-t border-slate-100 pt-4">

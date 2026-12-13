@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { submitPaidSetupRequestAction } from "@/actions/paid-setup-actions";
 
-export function PricingPlans() {
+export function PricingPlans({ isSignedIn = false }: { isSignedIn?: boolean }) {
   const [selectedPlan, setSelectedPlan] = useState<"Monthly" | "Yearly" | null>(null);
   const [businessName, setBusinessName] = useState("");
   const [contactName, setContactName] = useState("");
@@ -69,15 +69,15 @@ export function PricingPlans() {
   return (
     <>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-8 items-stretch">
-        {/* Free Plan / 10-Day Free Trial */}
+        {/* Free Plan / 7-Day Free Trial */}
         <div className="relative bg-white rounded-2xl border border-slate-200 p-6 space-y-5 flex flex-col justify-between shadow-xs">
           <div className="space-y-5">
             <div>
               <span className="text-xs font-bold text-slate-500 uppercase tracking-widest">
-                10-Day Free Trial
+                7-Day Free Trial
               </span>
               <div className="text-3xl font-black text-slate-900 mt-1">
-                ₹0 <span className="text-sm font-normal text-slate-400">/ 10 days</span>
+                ₹0 <span className="text-sm font-normal text-slate-400">/ 7 days</span>
               </div>
               <p className="text-slate-500 text-sm mt-1">Try all features risk-free</p>
             </div>
@@ -106,7 +106,7 @@ export function PricingPlans() {
               href="/signup"
               className="block w-full py-2.5 text-center bg-slate-100 hover:bg-slate-200 text-slate-900 font-bold text-sm rounded-xl transition-colors"
             >
-              Start 10-day free trial
+              Start 7-day free trial
             </Link>
             <p className="text-center text-xs text-slate-400">No credit card required</p>
           </div>
@@ -146,13 +146,19 @@ export function PricingPlans() {
             </ul>
           </div>
           <div className="space-y-2 pt-4">
-            <button
-              onClick={() => openPlanModal("Monthly")}
-              className="w-full py-2.5 text-center bg-white hover:bg-blue-50 text-blue-600 font-bold text-sm rounded-xl transition-colors shadow-sm cursor-pointer"
+            <Link
+              href={isSignedIn ? "/app/settings?checkout=MONTHLY#subscription" : "/signup?plan=MONTHLY"}
+              className="block w-full py-2.5 text-center bg-white hover:bg-blue-50 text-blue-600 font-bold text-sm rounded-xl transition-colors shadow-sm"
             >
               Get Monthly Plan
+            </Link>
+            <button
+              type="button"
+              onClick={() => openPlanModal("Monthly")}
+              className="w-full text-center text-xs text-blue-200 hover:text-white underline cursor-pointer"
+            >
+              Need assisted setup? Request callback
             </button>
-            <p className="text-center text-xs text-blue-200">Direct assisted setup by our team</p>
           </div>
         </div>
 
@@ -190,13 +196,19 @@ export function PricingPlans() {
             </ul>
           </div>
           <div className="space-y-2 pt-4">
-            <button
-              onClick={() => openPlanModal("Yearly")}
-              className="w-full py-2.5 text-center bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm rounded-xl transition-colors cursor-pointer"
+            <Link
+              href={isSignedIn ? "/app/settings?checkout=YEARLY#subscription" : "/signup?plan=YEARLY"}
+              className="block w-full py-2.5 text-center bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm rounded-xl transition-colors"
             >
               Get Yearly Plan
+            </Link>
+            <button
+              type="button"
+              onClick={() => openPlanModal("Yearly")}
+              className="w-full text-center text-xs text-slate-500 hover:text-slate-700 underline cursor-pointer"
+            >
+              Need assisted setup? Request callback
             </button>
-            <p className="text-center text-xs text-slate-400">Best value for established shops</p>
           </div>
         </div>
       </div>

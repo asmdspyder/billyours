@@ -6,6 +6,9 @@ import { sql } from "@/db";
 import { rethrowIfNextControlFlow, requirePlatformAdmin, recordAdminAuditLog } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { cancelRazorpaySubscription, fetchRazorpaySubscription } from "@/lib/razorpay";
+import { isValidBillingFrequency } from "@/lib/razorpay-core";
+import { resolveBillingFrequencyForPlanId, syncSubscriptionFromRazorpay } from "@/lib/subscription-service";
 
 export async function adminCreateAccountAction(
   formData: FormData
@@ -135,6 +138,7 @@ export async function updateAccountSubscriptionAction(
     subscriptionStatus: "TRIAL" | "ACTIVE" | "EXPIRED";
     subscriptionPlan?: "MONTHLY" | "YEARLY" | null;
     trialEndsAt?: string;
+    subscriptionStartsAt?: string | null;
     subscriptionEndsAt?: string | null;
   }
 ): Promise<{ success: boolean; error?: string }> {
@@ -142,36 +146,150 @@ export async function updateAccountSubscriptionAction(
     const adminSession = await requirePlatformAdmin();
 
     const previous = await sql`
-      SELECT subscription_status, subscription_plan, trial_ends_at, subscription_ends_at
+      SELECT
+        subscription_status,
+        subscription_plan,
+        billing_frequency,
+        razorpay_subscription_status,
+        trial_ends_at,
+        subscription_starts_at,
+        subscription_ends_at,
+        cancel_at_period_end
       FROM business_accounts WHERE id = ${accountId} LIMIT 1;
     `;
     if (previous.length === 0) {
       return { success: false, error: "Account not found." };
     }
 
+    const prev = previous[0];
+    const nextPlan =
+      data.subscriptionPlan !== undefined ? data.subscriptionPlan : prev.subscription_plan;
+    const nextFrequency =
+      data.subscriptionStatus === "TRIAL"
+        ? null
+        : nextPlan || prev.billing_frequency || null;
+
+    const nextSubStartsAt =
+      data.subscriptionStartsAt !== undefined
+        ? data.subscriptionStartsAt
+          ? new Date(data.subscriptionStartsAt).toISOString()
+          : null
+        : data.subscriptionStatus === "ACTIVE"
+        ? prev.subscription_starts_at || new Date().toISOString()
+        : prev.subscription_starts_at;
+
+    const nextSubEndsAt =
+      data.subscriptionEndsAt !== undefined
+        ? data.subscriptionEndsAt
+          ? new Date(data.subscriptionEndsAt).toISOString()
+          : null
+        : prev.subscription_ends_at;
+
+    // Clear halted/paused/cancelled flags when admin manually activates or extends trial
+    const nextGatewayStatus =
+      data.subscriptionStatus === "ACTIVE"
+        ? prev.razorpay_subscription_status === "halted" ||
+          prev.razorpay_subscription_status === "paused"
+          ? "active"
+          : prev.razorpay_subscription_status
+        : data.subscriptionStatus === "EXPIRED"
+        ? prev.razorpay_subscription_status
+        : null;
+
+    const nextCancelAtPeriodEnd =
+      data.subscriptionStatus === "ACTIVE" ? false : Boolean(prev.cancel_at_period_end);
+
     await sql`
       UPDATE business_accounts
       SET
         subscription_status = ${data.subscriptionStatus},
-        subscription_plan = ${data.subscriptionPlan || null},
-        trial_ends_at = ${data.trialEndsAt ? new Date(data.trialEndsAt).toISOString() : previous[0].trial_ends_at},
-        subscription_ends_at = ${data.subscriptionEndsAt ? new Date(data.subscriptionEndsAt).toISOString() : null},
+        subscription_plan = ${data.subscriptionStatus === "TRIAL" ? null : nextPlan || null},
+        billing_frequency = ${nextFrequency},
+        razorpay_subscription_status = ${nextGatewayStatus},
+        cancel_at_period_end = ${nextCancelAtPeriodEnd},
+        trial_ends_at = ${data.trialEndsAt ? new Date(data.trialEndsAt).toISOString() : prev.trial_ends_at},
+        subscription_starts_at = ${nextSubStartsAt},
+        subscription_ends_at = ${nextSubEndsAt},
         updated_at = NOW()
       WHERE id = ${accountId};
     `;
 
     await recordAdminAuditLog(adminSession.user.id, accountId, "SUBSCRIPTION_UPDATE", {
-      before: previous[0],
+      before: prev,
       after: data,
     });
 
     revalidatePath(`/admin/accounts/${accountId}`);
     revalidatePath("/admin/accounts");
     revalidatePath("/admin");
+    revalidatePath("/app", "layout");
     return { success: true };
   } catch (err: any) {
     rethrowIfNextControlFlow(err);
     return { success: false, error: err.message || "Failed to update subscription." };
+  }
+}
+
+export async function adminCancelRazorpaySubscriptionAction(
+  accountId: string,
+  cancelAtCycleEnd: boolean = true
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const adminSession = await requirePlatformAdmin();
+
+    const rows = await sql`
+      SELECT razorpay_subscription_id, billing_frequency, subscription_plan
+      FROM business_accounts
+      WHERE id = ${accountId}
+      LIMIT 1;
+    `;
+    if (rows.length === 0) {
+      return { success: false, error: "Account not found." };
+    }
+
+    const rzpSubId = rows[0].razorpay_subscription_id as string | null;
+    if (!rzpSubId) {
+      return { success: false, error: "No Razorpay subscription is linked to this account." };
+    }
+
+    let rzpSub;
+    try {
+      rzpSub = await cancelRazorpaySubscription(rzpSubId, cancelAtCycleEnd);
+    } catch {
+      rzpSub = await fetchRazorpaySubscription(rzpSubId);
+    }
+
+    const freq =
+      (isValidBillingFrequency(rows[0].billing_frequency)
+        ? rows[0].billing_frequency
+        : isValidBillingFrequency(rows[0].subscription_plan)
+        ? rows[0].subscription_plan
+        : await resolveBillingFrequencyForPlanId(
+            rzpSub.plan_id,
+            rzpSub.notes?.billing_frequency
+          )) || "MONTHLY";
+
+    await syncSubscriptionFromRazorpay({
+      accountId,
+      rzpSub,
+      frequency: freq,
+      source: cancelAtCycleEnd ? "cancel_period_end" : "cancel_immediate",
+      cancellationReason: `Cancelled by admin (${adminSession.user.email})`,
+    });
+
+    await recordAdminAuditLog(adminSession.user.id, accountId, "RAZORPAY_SUBSCRIPTION_CANCEL", {
+      razorpaySubscriptionId: rzpSubId,
+      cancelAtCycleEnd,
+    });
+
+    revalidatePath(`/admin/accounts/${accountId}`);
+    revalidatePath("/admin/accounts");
+    revalidatePath("/admin");
+    revalidatePath("/app", "layout");
+    return { success: true };
+  } catch (err: any) {
+    rethrowIfNextControlFlow(err);
+    return { success: false, error: err.message || "Failed to cancel Razorpay subscription." };
   }
 }
 

@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { NextResponse } from "next/server";
 import { getCurrentSession, SESSION_COOKIE_NAME, SessionData } from "./session";
 import { sql } from "@/db";
 import crypto from "crypto";
@@ -109,6 +110,27 @@ export function checkSubscriptionStatus(account: NonNullable<SessionData["accoun
 
   // If paid subscription
   if (account.subscriptionStatus === "ACTIVE") {
+    const gatewayStatus = account.razorpaySubscriptionStatus?.toLowerCase() || null;
+    if (gatewayStatus === "halted") {
+      return {
+        isActive: false,
+        isExpired: true,
+        status: "EXPIRED",
+        daysRemaining: 0,
+        message: "Your subscription payment failed and the subscription is halted. Please renew to restore billing.",
+      };
+    }
+
+    if (gatewayStatus === "paused") {
+      return {
+        isActive: false,
+        isExpired: true,
+        status: "EXPIRED",
+        daysRemaining: 0,
+        message: "Your subscription is currently paused. Resume or renew your plan to continue billing.",
+      };
+    }
+
     if (account.subscriptionEndsAt && account.subscriptionEndsAt < now) {
       return {
         isActive: false,
@@ -119,7 +141,10 @@ export function checkSubscriptionStatus(account: NonNullable<SessionData["accoun
       };
     }
     const daysRemaining = account.subscriptionEndsAt
-      ? Math.ceil((account.subscriptionEndsAt.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
+      ? Math.max(
+          0,
+          Math.ceil((account.subscriptionEndsAt.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
+        )
       : 365;
     return {
       isActive: true,
@@ -137,7 +162,7 @@ export function checkSubscriptionStatus(account: NonNullable<SessionData["accoun
         isExpired: true,
         status: "EXPIRED",
         daysRemaining: 0,
-        message: "Your 10-day free trial has expired. Historical bills and records are available in read-only mode.",
+        message: "Your 7-day free trial has expired. Historical bills and records are available in read-only mode.",
       };
     }
     const daysRemaining = Math.max(
@@ -178,6 +203,89 @@ export async function requireActiveSubscription(): Promise<
   }
 
   return session;
+}
+
+/**
+ * API-route safe authentication check that returns JSON 401/403 instead of HTML redirects.
+ */
+export async function requireApiBusinessAccount(): Promise<
+  | {
+      session: SessionData & { account: NonNullable<SessionData["account"]> };
+      errorResponse?: undefined;
+    }
+  | {
+      session?: undefined;
+      errorResponse: NextResponse;
+    }
+> {
+  const session = await getCurrentSession();
+  if (!session) {
+    return {
+      errorResponse: NextResponse.json(
+        { error: "Authentication required.", code: "UNAUTHORIZED" },
+        { status: 401 }
+      ),
+    };
+  }
+
+  if (!session.account) {
+    return {
+      errorResponse: NextResponse.json(
+        { error: "Business account not found.", code: "ACCOUNT_REQUIRED" },
+        { status: 403 }
+      ),
+    };
+  }
+
+  if (session.account.status === "ARCHIVED") {
+    return {
+      errorResponse: NextResponse.json(
+        {
+          error: "This business account has been archived and is no longer accessible.",
+          code: "ACCOUNT_ARCHIVED",
+        },
+        { status: 403 }
+      ),
+    };
+  }
+
+  return {
+    session: session as SessionData & { account: NonNullable<SessionData["account"]> },
+  };
+}
+
+/**
+ * API-route safe owner check for subscription management & payment actions.
+ */
+export async function requireApiAccountOwner(): Promise<
+  | {
+      session: SessionData & { account: NonNullable<SessionData["account"]> };
+      errorResponse?: undefined;
+    }
+  | {
+      session?: undefined;
+      errorResponse: NextResponse;
+    }
+> {
+  const auth = await requireApiBusinessAccount();
+  if (auth.errorResponse) return auth;
+
+  if (
+    auth.session.membershipRole !== "OWNER" &&
+    auth.session.user.role !== "ADMIN"
+  ) {
+    return {
+      errorResponse: NextResponse.json(
+        {
+          error: "Only the business owner can manage billing and subscriptions.",
+          code: "OWNER_REQUIRED",
+        },
+        { status: 403 }
+      ),
+    };
+  }
+
+  return auth;
 }
 
 /**

@@ -31,6 +31,9 @@ export default async function AppLayout({
           businessName={session.account.businessName}
           ownerName={session.user.name}
           accountId={session.account.id}
+          canManageBilling={session.membershipRole === "OWNER" || session.user.role === "ADMIN"}
+          razorpaySubscriptionStatus={session.account.razorpaySubscriptionStatus}
+          statusMessage={subStatus.message}
         />
       </AppTypography>
     );

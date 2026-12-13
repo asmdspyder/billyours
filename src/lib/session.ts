@@ -46,6 +46,16 @@ export interface SessionData {
     status: "ACTIVE" | "SUSPENDED" | "ARCHIVED";
     subscriptionStatus: "TRIAL" | "ACTIVE" | "EXPIRED";
     subscriptionPlan: "MONTHLY" | "YEARLY" | null;
+    billingFrequency: "MONTHLY" | "YEARLY" | null;
+    razorpayCustomerId: string | null;
+    razorpaySubscriptionId: string | null;
+    razorpayPlanId: string | null;
+    razorpaySubscriptionStatus: string | null;
+    lastPaymentId: string | null;
+    lastPaymentAt: Date | null;
+    cancelAtPeriodEnd: boolean;
+    cancelledAt: Date | null;
+    cancellationReason: string | null;
     trialStartsAt: Date;
     trialEndsAt: Date;
     subscriptionStartsAt: Date | null;
@@ -138,6 +148,16 @@ export const getCurrentSession = cache(async (): Promise<SessionData | null> => 
       ba.status as ba_status,
       ba.subscription_status as ba_subscription_status,
       ba.subscription_plan as ba_subscription_plan,
+      ba.billing_frequency as ba_billing_frequency,
+      ba.razorpay_customer_id,
+      ba.razorpay_subscription_id,
+      ba.razorpay_plan_id,
+      ba.razorpay_subscription_status,
+      ba.last_payment_id,
+      ba.last_payment_at,
+      ba.cancel_at_period_end,
+      ba.cancelled_at,
+      ba.cancellation_reason,
       ba.trial_starts_at,
       ba.trial_ends_at,
       ba.subscription_starts_at,
@@ -202,6 +222,16 @@ export const getCurrentSession = cache(async (): Promise<SessionData | null> => 
       status: row.ba_status as "ACTIVE" | "SUSPENDED" | "ARCHIVED",
       subscriptionStatus: row.ba_subscription_status as "TRIAL" | "ACTIVE" | "EXPIRED",
       subscriptionPlan: row.ba_subscription_plan as "MONTHLY" | "YEARLY" | null,
+      billingFrequency: (row.ba_billing_frequency || row.ba_subscription_plan || null) as "MONTHLY" | "YEARLY" | null,
+      razorpayCustomerId: row.razorpay_customer_id || null,
+      razorpaySubscriptionId: row.razorpay_subscription_id || null,
+      razorpayPlanId: row.razorpay_plan_id || null,
+      razorpaySubscriptionStatus: row.razorpay_subscription_status || null,
+      lastPaymentId: row.last_payment_id || null,
+      lastPaymentAt: row.last_payment_at ? new Date(row.last_payment_at) : null,
+      cancelAtPeriodEnd: Boolean(row.cancel_at_period_end),
+      cancelledAt: row.cancelled_at ? new Date(row.cancelled_at) : null,
+      cancellationReason: row.cancellation_reason || null,
       trialStartsAt: new Date(row.trial_starts_at),
       trialEndsAt: new Date(row.trial_ends_at),
       subscriptionStartsAt: row.subscription_starts_at ? new Date(row.subscription_starts_at) : null,

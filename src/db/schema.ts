@@ -57,6 +57,16 @@ export const businessAccounts = pgTable(
     status: varchar("status", { length: 50 }).notNull().default("ACTIVE"), // 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED'
     subscriptionStatus: varchar("subscription_status", { length: 50 }).notNull().default("TRIAL"), // 'TRIAL' | 'ACTIVE' | 'EXPIRED'
     subscriptionPlan: varchar("subscription_plan", { length: 50 }), // 'MONTHLY' | 'YEARLY'
+    billingFrequency: varchar("billing_frequency", { length: 20 }), // 'MONTHLY' | 'YEARLY'
+    razorpayCustomerId: varchar("razorpay_customer_id", { length: 100 }),
+    razorpaySubscriptionId: varchar("razorpay_subscription_id", { length: 100 }),
+    razorpayPlanId: varchar("razorpay_plan_id", { length: 100 }),
+    razorpaySubscriptionStatus: varchar("razorpay_subscription_status", { length: 50 }), // 'created' | 'authenticated' | 'active' | 'pending' | 'halted' | 'paused' | 'cancelled' | 'completed' | 'expired'
+    lastPaymentId: varchar("last_payment_id", { length: 100 }),
+    lastPaymentAt: timestamp("last_payment_at", { withTimezone: true }),
+    cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancellationReason: text("cancellation_reason"),
     trialStartsAt: timestamp("trial_starts_at", { withTimezone: true }).notNull().defaultNow(),
     trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }).notNull(),
     subscriptionStartsAt: timestamp("subscription_starts_at", { withTimezone: true }),
@@ -69,6 +79,7 @@ export const businessAccounts = pgTable(
     index("idx_business_accounts_status").on(table.status),
     index("idx_business_accounts_sub_status").on(table.subscriptionStatus),
     index("idx_business_accounts_trial_ends").on(table.trialEndsAt),
+    index("idx_business_accounts_rzp_sub").on(table.razorpaySubscriptionId),
   ]
 );
 
@@ -465,6 +476,121 @@ export const billingSpaceItems = pgTable(
       table.sortOrder,
       table.createdAt
     ),
+  ]
+);
+
+// 16. Razorpay Plans (Cached / mapped plan IDs per billing frequency and mode)
+export const razorpayPlans = pgTable(
+  "razorpay_plans",
+  {
+    id: varchar("id", { length: 64 }).primaryKey(),
+    billingFrequency: varchar("billing_frequency", { length: 20 }).notNull(), // 'MONTHLY' | 'YEARLY'
+    razorpayPlanId: varchar("razorpay_plan_id", { length: 100 }).notNull().unique(),
+    amountPaise: integer("amount_paise").notNull(),
+    currency: varchar("currency", { length: 10 }).notNull().default("INR"),
+    period: varchar("period", { length: 20 }).notNull(), // 'monthly' | 'yearly'
+    interval: integer("interval").notNull().default(1),
+    isLive: boolean("is_live").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("idx_razorpay_plans_freq_mode").on(table.billingFrequency, table.isLive),
+  ]
+);
+
+// 17. Account Subscriptions (Full Razorpay subscription records per business account)
+export const accountSubscriptions = pgTable(
+  "account_subscriptions",
+  {
+    id: varchar("id", { length: 64 }).primaryKey(),
+    accountId: varchar("account_id", { length: 64 })
+      .notNull()
+      .references(() => businessAccounts.id, { onDelete: "cascade" }),
+    initiatedByUserId: varchar("initiated_by_user_id", { length: 64 }).references(() => users.id, {
+      onDelete: "set null",
+    }),
+    razorpaySubscriptionId: varchar("razorpay_subscription_id", { length: 100 }).notNull().unique(),
+    razorpayPlanId: varchar("razorpay_plan_id", { length: 100 }).notNull(),
+    razorpayCustomerId: varchar("razorpay_customer_id", { length: 100 }),
+    billingFrequency: varchar("billing_frequency", { length: 20 }).notNull(), // 'MONTHLY' | 'YEARLY'
+    amountPaise: integer("amount_paise").notNull(),
+    currency: varchar("currency", { length: 10 }).notNull().default("INR"),
+    status: varchar("status", { length: 50 }).notNull().default("created"),
+    currentStart: timestamp("current_start", { withTimezone: true }),
+    currentEnd: timestamp("current_end", { withTimezone: true }),
+    chargeAt: timestamp("charge_at", { withTimezone: true }),
+    lastPaymentId: varchar("last_payment_id", { length: 100 }),
+    paidCount: integer("paid_count").notNull().default(0),
+    totalCount: integer("total_count"),
+    shortUrl: text("short_url"),
+    cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancellationReason: text("cancellation_reason"),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    metadata: text("metadata"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_account_subs_account").on(table.accountId, table.createdAt),
+    index("idx_account_subs_status").on(table.accountId, table.status),
+  ]
+);
+
+// 18. Subscription Payments (Idempotent payment ledger per business account)
+export const subscriptionPayments = pgTable(
+  "subscription_payments",
+  {
+    id: varchar("id", { length: 64 }).primaryKey(),
+    accountId: varchar("account_id", { length: 64 })
+      .notNull()
+      .references(() => businessAccounts.id, { onDelete: "cascade" }),
+    subscriptionId: varchar("subscription_id", { length: 64 }).references(
+      () => accountSubscriptions.id,
+      { onDelete: "set null" }
+    ),
+    razorpaySubscriptionId: varchar("razorpay_subscription_id", { length: 100 }),
+    razorpayPaymentId: varchar("razorpay_payment_id", { length: 100 }).notNull().unique(),
+    razorpayInvoiceId: varchar("razorpay_invoice_id", { length: 100 }),
+    billingFrequency: varchar("billing_frequency", { length: 20 }),
+    amountPaise: integer("amount_paise").notNull(),
+    currency: varchar("currency", { length: 10 }).notNull().default("INR"),
+    status: varchar("status", { length: 50 }).notNull(), // 'captured' | 'authorized' | 'failed' | 'refunded'
+    method: varchar("method", { length: 50 }),
+    periodStart: timestamp("period_start", { withTimezone: true }),
+    periodEnd: timestamp("period_end", { withTimezone: true }),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    rawPayload: text("raw_payload"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_sub_payments_account").on(table.accountId, table.createdAt),
+    index("idx_sub_payments_rzp_sub").on(table.razorpaySubscriptionId),
+  ]
+);
+
+// 19. Razorpay Webhook Events (Strict idempotency & audit log)
+export const razorpayWebhookEvents = pgTable(
+  "razorpay_webhook_events",
+  {
+    id: varchar("id", { length: 64 }).primaryKey(),
+    eventKey: varchar("event_key", { length: 255 }).notNull().unique(),
+    eventType: varchar("event_type", { length: 100 }).notNull(),
+    razorpaySubscriptionId: varchar("razorpay_subscription_id", { length: 100 }),
+    razorpayPaymentId: varchar("razorpay_payment_id", { length: 100 }),
+    accountId: varchar("account_id", { length: 64 }).references(() => businessAccounts.id, {
+      onDelete: "set null",
+    }),
+    processingStatus: varchar("processing_status", { length: 30 }).notNull().default("PROCESSING"),
+    errorMessage: text("error_message"),
+    payload: text("payload").notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+    processedAt: timestamp("processed_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("idx_rzp_webhook_event_type").on(table.eventType, table.receivedAt),
+    index("idx_rzp_webhook_sub").on(table.razorpaySubscriptionId),
   ]
 );
 

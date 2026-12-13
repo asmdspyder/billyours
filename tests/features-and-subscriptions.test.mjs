@@ -128,7 +128,7 @@ test("Feature 1: Staff Attribution and Google Review Link in DB", async () => {
 });
 
 // 3. Subscription Expired Logic & Contact Numbers Verification
-test("Subscription Logic: 10-day trial and contact numbers", () => {
+test("Subscription Logic: 7-day trial and contact numbers", () => {
   const contact1 = "7904561269";
   const contact2 = "7845418030";
 
@@ -136,16 +136,16 @@ test("Subscription Logic: 10-day trial and contact numbers", () => {
   assert.equal(contact1.length, 10);
   assert.equal(contact2.length, 10);
 
-  // Test 10-day trial calculation
+  // Test 7-day trial calculation
   const now = new Date();
-  const trialEndsIn8Days = new Date(now.getTime() + 8 * 24 * 60 * 60 * 1000);
+  const trialEndsIn5Days = new Date(now.getTime() + 5 * 24 * 60 * 60 * 1000);
   const trialExpiredDate = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000);
 
   const activeDaysRemaining = Math.max(
     0,
-    Math.ceil((trialEndsIn8Days.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
+    Math.ceil((trialEndsIn5Days.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
   );
-  assert.equal(activeDaysRemaining, 8);
+  assert.equal(activeDaysRemaining, 5);
 
   const isExpired = trialExpiredDate < now;
   assert.equal(isExpired, true, "Past trial date correctly registers as expired");
