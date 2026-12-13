@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
+import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { getCanonicalBaseUrl } from "@/lib/base-url";
+import { createPublicPageMetadata, DEFAULT_DESCRIPTION, DEFAULT_TITLE } from "@/lib/seo";
 import { getCurrentSession, SESSION_COOKIE_NAME } from "@/lib/session";
 import { SignedInRedirect } from "@/components/landing/signed-in-redirect";
 import {
@@ -27,11 +30,14 @@ import { PricingPlans } from "@/components/landing/pricing-plans";
 import { SalesShowcase } from "@/components/landing/sales-showcase";
 import styles from "@/components/landing/landing.module.css";
 
-export const metadata = {
-  title: "BillYours — Simple Billing for Every Business",
-  description:
-    "Fast, lightweight billing software for small businesses in India. Create bills in seconds, share on WhatsApp, print receipts, and track daily sales.",
-};
+const PAGE_TITLE = DEFAULT_TITLE;
+const PAGE_DESCRIPTION = DEFAULT_DESCRIPTION;
+
+export const metadata: Metadata = createPublicPageMetadata({
+  title: PAGE_TITLE,
+  description: PAGE_DESCRIPTION,
+  path: "/",
+});
 
 const NAV_LINKS = [
   { href: "#features", label: "Features" },
@@ -209,8 +215,145 @@ export default async function LandingPage(props: LandingPageProps) {
     }
   }
 
+  const siteUrl = getCanonicalBaseUrl();
+
+  const structuredData = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": `${siteUrl}/#organization`,
+        name: "BillYours",
+        alternateName: ["billYours", "billyours.in", "Bill Yours"],
+        url: siteUrl,
+        logo: {
+          "@type": "ImageObject",
+          url: `${siteUrl}/icon-512.png`,
+          width: 512,
+          height: 512,
+        },
+        contactPoint: [
+          {
+            "@type": "ContactPoint",
+            telephone: "+91-7904561269",
+            contactType: "customer support",
+            areaServed: "IN",
+            availableLanguage: ["English"],
+          },
+          {
+            "@type": "ContactPoint",
+            telephone: "+91-7845418030",
+            contactType: "customer support",
+            areaServed: "IN",
+            availableLanguage: ["English"],
+          },
+        ],
+      },
+      {
+        "@type": "WebSite",
+        "@id": `${siteUrl}/#website`,
+        url: siteUrl,
+        name: "BillYours",
+        alternateName: "billYours",
+        description: PAGE_DESCRIPTION,
+        inLanguage: "en-IN",
+        publisher: {
+          "@id": `${siteUrl}/#organization`,
+        },
+      },
+      {
+        "@type": "WebPage",
+        "@id": `${siteUrl}/#webpage`,
+        url: siteUrl,
+        name: PAGE_TITLE,
+        description: PAGE_DESCRIPTION,
+        inLanguage: "en-IN",
+        isPartOf: {
+          "@id": `${siteUrl}/#website`,
+        },
+        about: {
+          "@id": `${siteUrl}/#software`,
+        },
+        primaryImageOfPage: {
+          "@type": "ImageObject",
+          url: `${siteUrl}/opengraph-image`,
+        },
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": `${siteUrl}/#software`,
+        name: "BillYours",
+        alternateName: ["billYours", "BillYours Billing Software"],
+        applicationCategory: "BusinessApplication",
+        applicationSubCategory: "Billing & POS Software",
+        operatingSystem: "Web, Android, iOS, Windows, macOS",
+        url: siteUrl,
+        image: `${siteUrl}/icon-512.png`,
+        screenshot: `${siteUrl}/opengraph-image`,
+        description: PAGE_DESCRIPTION,
+        inLanguage: "en-IN",
+        publisher: {
+          "@id": `${siteUrl}/#organization`,
+        },
+        featureList: [
+          "10-second bill creation",
+          "One-tap WhatsApp receipt sharing",
+          "58mm and 80mm thermal receipt printing",
+          "A4 invoice printing",
+          "Optional GST percentage calculation (5%, 12%, 18%)",
+          "Customer phone auto-lookup and purchase history",
+          "Daily sales dashboard by Cash, UPI, and Card",
+        ],
+        offers: [
+          {
+            "@type": "Offer",
+            name: "10-Day Free Trial",
+            price: "0",
+            priceCurrency: "INR",
+            availability: "https://schema.org/InStock",
+            url: `${siteUrl}/signup`,
+          },
+          {
+            "@type": "Offer",
+            name: "Monthly Plan",
+            price: "299",
+            priceCurrency: "INR",
+            availability: "https://schema.org/InStock",
+            url: `${siteUrl}/#pricing`,
+          },
+          {
+            "@type": "Offer",
+            name: "Yearly Plan",
+            price: "2999",
+            priceCurrency: "INR",
+            availability: "https://schema.org/InStock",
+            url: `${siteUrl}/#pricing`,
+          },
+        ],
+      },
+      {
+        "@type": "FAQPage",
+        "@id": `${siteUrl}/#faq`,
+        mainEntity: FAQS.map((faq) => ({
+          "@type": "Question",
+          name: faq.q,
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: faq.a,
+          },
+        })),
+      },
+    ],
+  };
+
   return (
     <div className={`${styles.page} ${brandFont.variable}`}>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(structuredData).replace(/</g, "\\u003c"),
+        }}
+      />
       {/* ─── Trial strip ──────────────────────────────────────────────────────── */}
       <div className={`${styles.topStrip} ${styles.onInk}`}>
         <p className="max-w-6xl mx-auto px-4 sm:px-6 py-2 flex items-center justify-center gap-2.5 text-center">
@@ -300,8 +443,8 @@ export default async function LandingPage(props: LandingPageProps) {
                 </h1>
 
                 <p className={`${styles.lead} ${styles.rise} ${styles.delay1} mt-7 max-w-xl`}>
-                  Simple billing for cafés, shops, salons and service providers. WhatsApp share, thermal print and GST —
-                  all with zero complexity.
+                  BillYours makes billing simple for cafés, shops, salons and service providers. WhatsApp share, thermal
+                  print and GST — all with zero complexity.
                 </p>
 
                 <div className={`${styles.rise} ${styles.delay2} mt-9 flex flex-col sm:flex-row sm:flex-wrap gap-3`}>

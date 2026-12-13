@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { requireBusinessAccount, checkSubscriptionStatus } from "@/lib/auth";
 import { AppNavbar } from "@/components/nav/app-navbar";
 import { AdminBanner } from "@/components/admin/admin-banner";
@@ -6,6 +7,13 @@ import { SubscriptionExpiredScreen } from "@/components/subscription/subscriptio
 import { AppTypography } from "@/components/app-typography";
 import { NavigationOverlay } from "@/components/nav/navigation-overlay";
 import { Suspense } from "react";
+
+export const metadata: Metadata = {
+  robots: {
+    index: false,
+    follow: false,
+  },
+};
 
 export default async function AppLayout({
   children,

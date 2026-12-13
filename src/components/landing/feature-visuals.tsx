@@ -44,7 +44,7 @@ export function WhatsAppVisual() {
         <p>Hi Rahul, thank you for your purchase from Corner Café!</p>
         <p>Your bill #BY-2026-000128 for ₹126.00 is ready.</p>
         <p className="mt-2">
-          View or download your bill here: <span className={styles.bubbleLink}>billyours.com/b/9f3c…</span>
+          View or download your bill here: <span className={styles.bubbleLink}>billyours.in/b/9f3c…</span>
         </p>
         <p className="mt-2">Have a great day!</p>
         <span className={styles.bubbleMeta}>10:42 ✓✓</span>

@@ -185,7 +185,7 @@ Test coverage includes:
 2. Import project into Vercel.
 3. Configure the Environment Variables in Vercel Project Settings:
    - `DATABASE_URL` (Your Neon connection pooler URL)
-   - `APP_URL` (Your production domain, e.g. `https://billyours.com`)
+   - `APP_URL` (Your production domain, e.g. `https://billyours.in`)
    - `AUTH_SECRET` (A strong random 32+ character string)
    - `SUPER_ADMIN_EMAIL`
    - `SUPER_ADMIN_PASSWORD`

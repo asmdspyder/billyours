@@ -78,7 +78,7 @@ export function ShareArt() {
 
       <div className={`${styles.miniBubble} absolute right-0 top-11 rotate-[3deg]`}>
         <p>Your bill #BY-2026-000128 for ₹207.00 is ready.</p>
-        <p className={`${styles.bubbleLink} mt-1`}>billyours.com/b/9f3c…</p>
+        <p className={`${styles.bubbleLink} mt-1`}>billyours.in/b/9f3c…</p>
         <span className={styles.bubbleMeta}>10:42 ✓✓</span>
       </div>
 

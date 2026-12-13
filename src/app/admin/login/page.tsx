@@ -1,9 +1,14 @@
+import type { Metadata } from "next";
 import { getCurrentSession } from "@/lib/session";
 import { redirect } from "next/navigation";
 import { AdminLoginForm } from "@/components/auth/admin-login-form";
 
-export const metadata = {
+export const metadata: Metadata = {
   title: "Administrator Sign In — BillYours",
+  robots: {
+    index: false,
+    follow: false,
+  },
 };
 
 export default async function AdminLoginPage() {

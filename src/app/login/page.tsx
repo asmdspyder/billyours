@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+import { createPublicPageMetadata } from "@/lib/seo";
 import { getCurrentSession } from "@/lib/session";
 import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/auth/login-form";
@@ -5,9 +7,12 @@ import Link from "next/link";
 import { Receipt } from "lucide-react";
 import { AppTypography } from "@/components/app-typography";
 
-export const metadata = {
+export const metadata: Metadata = createPublicPageMetadata({
   title: "Sign In — BillYours",
-};
+  description:
+    "Sign in to your BillYours business billing account to create bills, print receipts, and track daily sales.",
+  path: "/login",
+});
 
 export default async function LoginPage({
   searchParams,

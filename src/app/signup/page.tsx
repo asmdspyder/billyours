@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+import { createPublicPageMetadata } from "@/lib/seo";
 import { getCurrentSession } from "@/lib/session";
 import { redirect } from "next/navigation";
 import { SignupForm } from "@/components/auth/signup-form";
@@ -5,9 +7,12 @@ import Link from "next/link";
 import { Receipt } from "lucide-react";
 import { AppTypography } from "@/components/app-typography";
 
-export const metadata = {
+export const metadata: Metadata = createPublicPageMetadata({
   title: "Start Free — BillYours",
-};
+  description:
+    "Create your free BillYours account in 2 minutes. Get a 10-day full access trial for fast billing, thermal printing, and WhatsApp receipts.",
+  path: "/signup",
+});
 
 export default async function SignupPage() {
   const session = await getCurrentSession();

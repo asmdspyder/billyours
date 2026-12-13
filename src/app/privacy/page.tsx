@@ -1,10 +1,15 @@
+import type { Metadata } from "next";
+import { createPublicPageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { AppTypography } from "@/components/app-typography";
 
-export const metadata = {
+export const metadata: Metadata = createPublicPageMetadata({
   title: "Privacy Policy — BillYours",
-};
+  description:
+    "Read the BillYours Privacy Policy explaining tenant data isolation, secure bill share links, and customer record protection.",
+  path: "/privacy",
+});
 
 export default function PrivacyPage() {
   return (

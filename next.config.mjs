@@ -3,6 +3,27 @@ const nextConfig = {
   distDir: process.env.BILLYOURS_NEXT_DIST_DIR || ".next",
   reactStrictMode: true,
   poweredByHeader: false,
+  async headers() {
+    return [
+      {
+        source: "/(.*)",
+        headers: [
+          {
+            key: "X-Content-Type-Options",
+            value: "nosniff",
+          },
+          {
+            key: "Referrer-Policy",
+            value: "strict-origin-when-cross-origin",
+          },
+          {
+            key: "X-Frame-Options",
+            value: "SAMEORIGIN",
+          },
+        ],
+      },
+    ];
+  },
   experimental: {
     // Client Router Cache: re-visiting a page (or a prefetched one) within 30s is
     // served from memory, so navigation is instant. Server Actions that mutate data

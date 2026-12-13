@@ -1,10 +1,15 @@
+import type { Metadata } from "next";
+import { createPublicPageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { AppTypography } from "@/components/app-typography";
 
-export const metadata = {
+export const metadata: Metadata = createPublicPageMetadata({
   title: "Terms of Service — BillYours",
-};
+  description:
+    "Read the BillYours Terms of Service covering free trials, subscriptions, tax calculation scope, and responsible platform usage.",
+  path: "/terms",
+});
 
 export default function TermsPage() {
   return (
