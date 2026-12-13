@@ -112,6 +112,14 @@ export function AccountManagementView({
   const [customSubDate, setCustomSubDate] = useState(() =>
     toDateInputValue(account.subscriptionEndsAt)
   );
+  const [manualSubStatus, setManualSubStatus] = useState<"TRIAL" | "ACTIVE" | "EXPIRED">(
+    account.subscriptionStatus
+  );
+  const [manualPlan, setManualPlan] = useState<"" | "MONTHLY" | "YEARLY">(
+    account.subscriptionPlan === "MONTHLY" || account.subscriptionPlan === "YEARLY"
+      ? account.subscriptionPlan
+      : ""
+  );
   const [pendingAction, setPendingAction] = useState<
     | { type: "status"; newStatus: "ACTIVE" | "SUSPENDED" | "ARCHIVED" }
     | { type: "expire" }
@@ -180,24 +188,31 @@ export function AccountManagementView({
     e.preventDefault();
     startTransition(async () => {
       const nextTrialIso = customTrialDate
-        ? new Date(`${customTrialDate}T23:59:59.000Z`).toISOString()
+        ? new Date(`${customTrialDate}T23:59:59+05:30`).toISOString()
         : undefined;
       const nextSubIso = customSubDate
-        ? new Date(`${customSubDate}T23:59:59.000Z`).toISOString()
+        ? new Date(`${customSubDate}T23:59:59+05:30`).toISOString()
         : null;
 
+      if (manualSubStatus === "ACTIVE" && !nextSubIso) {
+        setErrorMsg("Please select a Subscription Expiry Date when setting status to ACTIVE.");
+        return;
+      }
+
       const res = await updateAccountSubscriptionAction(account.id, {
-        subscriptionStatus: account.subscriptionStatus,
+        subscriptionStatus: manualSubStatus,
         subscriptionPlan:
-          account.subscriptionPlan === "MONTHLY" || account.subscriptionPlan === "YEARLY"
-            ? account.subscriptionPlan
-            : null,
+          manualSubStatus === "TRIAL" ? null : manualPlan || null,
         trialEndsAt: nextTrialIso,
+        subscriptionStartsAt:
+          manualSubStatus === "ACTIVE"
+            ? account.subscriptionStartsAt || new Date().toISOString()
+            : account.subscriptionStartsAt || null,
         subscriptionEndsAt: nextSubIso,
       });
 
       if (res.success) {
-        setFeedbackMsg("Expiry dates updated.");
+        setFeedbackMsg("Manual access status and expiry dates saved.");
         window.location.reload();
       } else {
         setErrorMsg(res.error || "Failed to update expiry dates.");
@@ -524,12 +539,48 @@ export function AccountManagementView({
             </div>
           </div>
 
-          {/* Custom Expiry Date Editor */}
-          <form onSubmit={handleSaveCustomDates} className="space-y-2 pt-2 border-t border-slate-100">
+          {/* Custom Expiry Date & Manual Access Editor */}
+          <form onSubmit={handleSaveCustomDates} className="space-y-2.5 pt-2 border-t border-slate-100">
             <p className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
-              Adjust Expiry Dates
+              Assign Manual Access &amp; Expiry Dates
+            </p>
+            <p className="text-[11px] text-slate-500">
+              Account stays active without asking for payment until the assigned expiry date passes.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  Access Mode
+                </label>
+                <select
+                  value={manualSubStatus}
+                  onChange={(e) =>
+                    setManualSubStatus(e.target.value as "TRIAL" | "ACTIVE" | "EXPIRED")
+                  }
+                  className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                >
+                  <option value="TRIAL">TRIAL (Free until Trial Expiry)</option>
+                  <option value="ACTIVE">ACTIVE (Paid/Manual until Sub Expiry)</option>
+                  <option value="EXPIRED">EXPIRED (Prompt for Payment)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  Plan Label (when Active)
+                </label>
+                <select
+                  value={manualPlan}
+                  disabled={manualSubStatus === "TRIAL"}
+                  onChange={(e) =>
+                    setManualPlan(e.target.value as "" | "MONTHLY" | "YEARLY")
+                  }
+                  className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs disabled:opacity-50"
+                >
+                  <option value="">Manual / Custom</option>
+                  <option value="MONTHLY">MONTHLY (₹299/mo)</option>
+                  <option value="YEARLY">YEARLY (₹2,999/yr)</option>
+                </select>
+              </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-500 mb-1">
                   Trial Expiry Date
@@ -537,7 +588,13 @@ export function AccountManagementView({
                 <input
                   type="date"
                   value={customTrialDate}
-                  onChange={(e) => setCustomTrialDate(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCustomTrialDate(val);
+                    if (val && manualSubStatus === "EXPIRED" && new Date(`${val}T23:59:59+05:30`) > new Date()) {
+                      setManualSubStatus("TRIAL");
+                    }
+                  }}
                   className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                 />
               </div>
@@ -548,7 +605,13 @@ export function AccountManagementView({
                 <input
                   type="date"
                   value={customSubDate}
-                  onChange={(e) => setCustomSubDate(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCustomSubDate(val);
+                    if (val && new Date(`${val}T23:59:59+05:30`) > new Date()) {
+                      setManualSubStatus("ACTIVE");
+                    }
+                  }}
                   className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                 />
               </div>
@@ -558,7 +621,7 @@ export function AccountManagementView({
               disabled={isPending}
               className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer disabled:opacity-50"
             >
-              Save Expiry Dates
+              Save Manual Dates &amp; Access
             </button>
           </form>
 

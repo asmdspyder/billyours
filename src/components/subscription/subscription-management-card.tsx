@@ -320,6 +320,8 @@ export function SubscriptionManagementCard({
               ? "Yearly Plan (₹2,999/yr)"
               : isPaidActive && activePlan === "MONTHLY"
               ? "Monthly Plan (₹299/mo)"
+              : isPaidActive
+              ? "Active Plan (Manual Access)"
               : isTrial
               ? "7-Day Free Trial"
               : activePlan === "YEARLY"
