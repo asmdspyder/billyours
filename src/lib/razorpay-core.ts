@@ -138,8 +138,9 @@ export function verifyRazorpayWebhookSignature(params: {
 }): boolean {
   const { rawBody, signature, webhookSecret } = params;
   if (!rawBody || !signature || !webhookSecret) return false;
+  const normalizedSig = signature.trim().replace(/^sha256=/i, "").toLowerCase();
   const expected = crypto.createHmac("sha256", webhookSecret).update(rawBody).digest("hex");
-  return timingSafeHexEqual(expected, signature);
+  return timingSafeHexEqual(expected, normalizedSig);
 }
 
 /**

@@ -46,7 +46,16 @@ export async function POST(request: NextRequest) {
     });
 
     if (!isValidSig) {
-      console.warn("[RAZORPAY_WEBHOOK_INVALID_SIGNATURE]");
+      console.warn("[RAZORPAY_WEBHOOK_INVALID_SIGNATURE]", {
+        hasSignature: Boolean(signature),
+        signatureLength: signature.length,
+        eventId: headerEventId,
+        userAgent: request.headers.get("user-agent"),
+        rawBodyLength: rawBody.length,
+        headerKeys: Array.from(request.headers.keys()).filter(
+          (k) => k.startsWith("x-razorpay") || k === "content-type" || k === "user-agent"
+        ),
+      });
       return NextResponse.json({ error: "Invalid webhook signature." }, { status: 401 });
     }
 
