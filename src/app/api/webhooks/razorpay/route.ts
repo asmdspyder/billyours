@@ -115,6 +115,7 @@ export async function POST(request: NextRequest) {
       `;
       const existingStatus = existing[0]?.processing_status;
       if (existingStatus === "PROCESSED" || existingStatus === "IGNORED") {
+        console.info("[RAZORPAY_WEBHOOK_DUPLICATE]", { eventType, eventKey, existingStatus });
         return NextResponse.json({ received: true, duplicate: true });
       }
       // Allow retry if a previous attempt FAILED
@@ -186,6 +187,14 @@ export async function POST(request: NextRequest) {
     revalidatePath("/app/settings");
     revalidatePath("/admin/accounts");
     revalidatePath(`/admin/accounts/${ctx.accountId}`);
+
+    console.info("[RAZORPAY_WEBHOOK_PROCESSED]", {
+      eventType,
+      eventKey,
+      accountId: ctx.accountId,
+      subscriptionId: rzpSub.id,
+      paymentId: rzpPayment?.id || null,
+    });
 
     return NextResponse.json({ received: true, event: eventType, accountId: ctx.accountId });
   } catch (err: any) {
