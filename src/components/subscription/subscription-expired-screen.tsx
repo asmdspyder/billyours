@@ -14,6 +14,7 @@ import {
 import { logoutAction } from "@/actions/auth-actions";
 import { AppLoader } from "@/components/ui/app-loader";
 import { useRazorpayCheckout } from "./use-razorpay-checkout";
+import { PaymentStatusOverlay } from "./payment-status-overlay";
 
 interface SubscriptionExpiredScreenProps {
   businessName: string;
@@ -64,11 +65,7 @@ export function SubscriptionExpiredScreen({
     };
   }, [initialCanManage]);
 
-  const checkout = useRazorpayCheckout({
-    onSuccess: () => {
-      window.location.reload();
-    },
-  });
+  const checkout = useRazorpayCheckout();
 
   const handleSyncStatus = async () => {
     setIsSyncing(true);
@@ -113,6 +110,21 @@ export function SubscriptionExpiredScreen({
 
   return (
     <div className="fixed inset-0 z-[100] bg-slate-900/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+      <PaymentStatusOverlay
+        outcome={checkout.paymentOutcome}
+        onStartBilling={() => {
+          window.location.assign("/app/billing");
+        }}
+        onDismiss={() => {
+          if (checkout.paymentOutcome.status === "success") {
+            window.location.reload();
+          } else {
+            checkout.dismissOutcome();
+          }
+        }}
+        onRetry={checkout.retryLastPlan}
+        secondaryLabel="Continue to Workspace"
+      />
       <div className="max-w-lg w-full bg-white border border-slate-200 rounded-3xl p-6 md:p-8 shadow-2xl text-center space-y-5 animate-in fade-in zoom-in-95 duration-200 my-auto">
         {/* Lock / Expired Badge */}
         <div className="w-14 h-14 rounded-2xl bg-red-50 border border-red-100 text-red-600 flex items-center justify-center mx-auto shadow-inner">

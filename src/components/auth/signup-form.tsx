@@ -2,10 +2,18 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { Receipt, AlertCircle, ShieldCheck, Eye, EyeOff } from "lucide-react";
+import {
+  Receipt,
+  AlertCircle,
+  ShieldCheck,
+  Eye,
+  EyeOff,
+  CheckCircle2,
+} from "lucide-react";
 import { signupAction } from "@/actions/auth-actions";
 import { AppLoader } from "@/components/ui/app-loader";
 import { AppSelect } from "@/components/ui/app-select";
+import { normalizeAndValidateEmail } from "@/lib/email-validation";
 
 type SignupPlanChoice = "TRIAL" | "MONTHLY" | "YEARLY";
 
@@ -15,16 +23,46 @@ interface SignupFormProps {
 
 export function SignupForm({ initialPlan = "TRIAL" }: SignupFormProps) {
   const [selectedPlan, setSelectedPlan] = useState<SignupPlanChoice>(initialPlan);
+  const [email, setEmail] = useState("");
+  const [emailTouched, setEmailTouched] = useState(false);
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  const emailCheck = normalizeAndValidateEmail(email);
+  const showEmailError = emailTouched && email.trim().length > 0 && !emailCheck.valid;
+  const passwordsEntered = password.length > 0 && confirmPassword.length > 0;
+  const passwordsMismatch = passwordsEntered && password !== confirmPassword;
+  const passwordsMatch = passwordsEntered && password.length >= 6 && password === confirmPassword;
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMsg(null);
+    setEmailTouched(true);
+
+    const validatedEmail = normalizeAndValidateEmail(email);
+    if (!validatedEmail.valid) {
+      setErrorMsg(validatedEmail.error || "Please enter a valid email address.");
+      return;
+    }
+
+    if (password.length < 6) {
+      setErrorMsg("Password must be at least 6 characters.");
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      setErrorMsg("Passwords do not match. Please re-enter the same password.");
+      return;
+    }
+
     const form = e.currentTarget;
     const formData = new FormData(form);
     formData.set("selectedPlan", selectedPlan);
+    formData.set("email", validatedEmail.email);
 
     startTransition(async () => {
       const res = await signupAction(null, formData);
@@ -35,10 +73,10 @@ export function SignupForm({ initialPlan = "TRIAL" }: SignupFormProps) {
   };
 
   return (
-    <div className="w-full max-w-sm space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+    <div className="w-full max-w-lg md:max-w-2xl space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 lg:p-10">
       {/* Brand */}
       <div className="text-center">
-        <Link href="/" className="inline-flex items-center gap-2.5 mb-5 group">
+        <Link href="/" className="inline-flex items-center gap-2.5 mb-4 group">
           <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/25 transition-transform group-hover:scale-105">
             <Receipt className="w-5 h-5 text-white" />
           </div>
@@ -46,21 +84,40 @@ export function SignupForm({ initialPlan = "TRIAL" }: SignupFormProps) {
             Bill<span className="text-blue-600">Yours</span>
           </span>
         </Link>
-        <h1 className="text-2xl font-black text-slate-900">Create your account</h1>
-        <p className="text-slate-500 text-sm mt-1">Set up your shop and start billing in 2 minutes</p>
+        <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+          Create your account
+        </h1>
+        <p className="text-slate-500 text-sm sm:text-base mt-1">
+          Set up your shop and start billing in 2 minutes
+        </p>
       </div>
 
       {/* Plan Choice: Free Trial (No card) or Direct Paid Plan */}
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <span className="block text-xs font-semibold text-slate-500 uppercase tracking-wider">
           Choose how to start
         </span>
-        <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           {(
             [
-              { value: "TRIAL", title: "7-Day Trial", sub: "Free" },
-              { value: "MONTHLY", title: "Monthly", sub: "₹299/mo" },
-              { value: "YEARLY", title: "Yearly", sub: "₹2,999/yr" },
+              {
+                value: "TRIAL",
+                title: "7-Day Free Trial",
+                price: "₹0",
+                sub: "No payment needed",
+              },
+              {
+                value: "MONTHLY",
+                title: "Monthly Plan",
+                price: "₹299/mo",
+                sub: "Auto-renews monthly",
+              },
+              {
+                value: "YEARLY",
+                title: "Yearly Plan",
+                price: "₹2,999/yr",
+                sub: "Save 17% · 2 mo free",
+              },
             ] as const
           ).map((opt) => {
             const active = selectedPlan === opt.value;
@@ -69,14 +126,21 @@ export function SignupForm({ initialPlan = "TRIAL" }: SignupFormProps) {
                 key={opt.value}
                 type="button"
                 onClick={() => setSelectedPlan(opt.value)}
-                className={`rounded-lg px-2 py-2 text-center transition-all cursor-pointer ${
+                className={`rounded-xl border px-3.5 py-3 text-left transition-all cursor-pointer ${
                   active
-                    ? "bg-white text-blue-600 shadow-xs font-bold"
-                    : "text-slate-600 hover:text-slate-900 font-medium"
+                    ? "border-blue-600 bg-blue-50/70 ring-2 ring-blue-500/20"
+                    : "border-slate-200 bg-slate-50/70 hover:border-slate-300 hover:bg-white"
                 }`}
               >
-                <span className="block text-[11px] leading-tight">{opt.title}</span>
-                <span className="block text-[10px] text-slate-400 mt-0.5">{opt.sub}</span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`text-xs font-bold ${active ? "text-blue-700" : "text-slate-800"}`}>
+                    {opt.title}
+                  </span>
+                  <span className={`text-xs font-black ${active ? "text-blue-600" : "text-slate-900"}`}>
+                    {opt.price}
+                  </span>
+                </div>
+                <span className="block text-[11px] text-slate-500 mt-0.5">{opt.sub}</span>
               </button>
             );
           })}
@@ -84,80 +148,157 @@ export function SignupForm({ initialPlan = "TRIAL" }: SignupFormProps) {
       </div>
 
       {errorMsg && (
-        <div className="p-3.5 bg-red-50 text-red-700 text-sm rounded-xl flex items-center gap-2.5 border border-red-100">
+        <div className="p-3.5 bg-red-50 text-red-700 text-sm rounded-xl flex items-center gap-2.5 border border-red-200">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <input type="hidden" name="selectedPlan" value={selectedPlan} />
-        <div className="space-y-1.5">
-          <label htmlFor="signup-business-name" className="block text-sm font-semibold text-slate-700">
-            Business / Shop Name *
-          </label>
-          <input
-            id="signup-business-name"
-            type="text"
-            name="businessName"
-            required
-            placeholder="Enter business name"
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
-          />
-        </div>
 
-        <div className="space-y-1.5">
-          <label htmlFor="signup-owner-name" className="block text-sm font-semibold text-slate-700">
-            Owner&apos;s Full Name *
-          </label>
-          <input
-            id="signup-owner-name"
-            type="text"
-            name="ownerName"
-            required
-            placeholder="Enter your name"
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <label htmlFor="signup-email" className="block text-sm font-semibold text-slate-700">
-            Business Email *
-          </label>
-          <input
-            id="signup-email"
-            type="email"
-            name="email"
-            required
-            autoComplete="email"
-            placeholder="you@business.com"
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <label htmlFor="signup-password" className="block text-sm font-semibold text-slate-700">
-            Password *
-          </label>
-          <div className="relative">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label htmlFor="signup-business-name" className="block text-sm font-semibold text-slate-700">
+              Business / Shop Name *
+            </label>
             <input
-              id="signup-password"
-              type={showPassword ? "text" : "password"}
-              name="password"
+              id="signup-business-name"
+              type="text"
+              name="businessName"
               required
-              minLength={6}
-              autoComplete="new-password"
-              placeholder="Min. 6 characters"
-              className="w-full px-4 py-3 pr-11 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
+              placeholder="Enter business name"
+              className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
             />
-            <button
-              type="button"
-              onClick={() => setShowPassword(!showPassword)}
-              aria-label={showPassword ? "Hide password" : "Show password"}
-              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 transition-colors"
-            >
-              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            </button>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="signup-owner-name" className="block text-sm font-semibold text-slate-700">
+              Owner&apos;s Full Name *
+            </label>
+            <input
+              id="signup-owner-name"
+              type="text"
+              name="ownerName"
+              required
+              placeholder="Enter your name"
+              className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label htmlFor="signup-email" className="block text-sm font-semibold text-slate-700">
+              Business Email *
+            </label>
+            <input
+              id="signup-email"
+              type="email"
+              name="email"
+              required
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              onBlur={() => setEmailTouched(true)}
+              aria-invalid={showEmailError ? "true" : undefined}
+              placeholder="you@business.com"
+              className={`w-full px-4 py-3 bg-slate-50 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:bg-white transition-all ${
+                showEmailError
+                  ? "border-red-400 focus:ring-red-500"
+                  : "border-slate-200 focus:ring-blue-500"
+              }`}
+            />
+            {showEmailError && (
+              <p className="text-xs text-red-600 font-medium">{emailCheck.error}</p>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="signup-phone" className="block text-sm font-semibold text-slate-700">
+              Phone Number <span className="font-normal text-slate-400">(optional)</span>
+            </label>
+            <input
+              id="signup-phone"
+              type="tel"
+              name="phone"
+              placeholder="+91 98765 43210"
+              className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label htmlFor="signup-password" className="block text-sm font-semibold text-slate-700">
+              Password *
+            </label>
+            <div className="relative">
+              <input
+                id="signup-password"
+                type={showPassword ? "text" : "password"}
+                name="password"
+                required
+                minLength={6}
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Min. 6 characters"
+                className="w-full px-4 py-3 pr-11 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="signup-confirm-password" className="block text-sm font-semibold text-slate-700">
+              Re-enter Password *
+            </label>
+            <div className="relative">
+              <input
+                id="signup-confirm-password"
+                type={showConfirmPassword ? "text" : "password"}
+                name="confirmPassword"
+                required
+                minLength={6}
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                aria-invalid={passwordsMismatch ? "true" : undefined}
+                placeholder="Re-enter password"
+                className={`w-full px-4 py-3 pr-11 bg-slate-50 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:bg-white transition-all ${
+                  passwordsMismatch
+                    ? "border-red-400 focus:ring-red-500"
+                    : passwordsMatch
+                    ? "border-emerald-400 focus:ring-emerald-500"
+                    : "border-slate-200 focus:ring-blue-500"
+                }`}
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
+              >
+                {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+            {passwordsMismatch && (
+              <p className="text-xs text-red-600 font-medium">Passwords do not match.</p>
+            )}
+            {passwordsMatch && (
+              <p className="text-xs text-emerald-600 font-medium inline-flex items-center gap-1">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Passwords match
+              </p>
+            )}
           </div>
         </div>
 
@@ -181,23 +322,10 @@ export function SignupForm({ initialPlan = "TRIAL" }: SignupFormProps) {
           />
         </div>
 
-        <div className="space-y-1.5">
-          <label htmlFor="signup-phone" className="block text-sm font-semibold text-slate-700">
-            Phone Number <span className="font-normal text-slate-400">(optional)</span>
-          </label>
-          <input
-            id="signup-phone"
-            type="tel"
-            name="phone"
-            placeholder="+91 98765 43210"
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
-          />
-        </div>
-
         <button
           type="submit"
           disabled={isPending}
-          className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl shadow-md shadow-blue-500/20 transition-all flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+          className="w-full py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl shadow-md shadow-blue-500/20 transition-all flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
         >
           {isPending ? (
             <AppLoader size="sm" tone="current" label="Setting up your shop..." />

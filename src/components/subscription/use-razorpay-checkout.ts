@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import type { BillingFrequency } from "@/lib/razorpay-core";
 
 declare global {
@@ -49,6 +49,21 @@ function loadRazorpayCheckoutScript(): Promise<void> {
   });
 }
 
+export type PaymentOutcome =
+  | { status: "idle" }
+  | { status: "verifying"; plan: BillingFrequency }
+  | {
+      status: "success";
+      plan: BillingFrequency;
+      paymentId: string;
+      subscriptionEndsAt: string | null;
+    }
+  | {
+      status: "error";
+      plan: BillingFrequency | null;
+      message: string;
+    };
+
 export interface UseRazorpayCheckoutOptions {
   onSuccess?: () => void;
 }
@@ -58,11 +73,19 @@ export function useRazorpayCheckout(options: UseRazorpayCheckoutOptions = {}) {
   const [isVerifying, setIsVerifying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [paymentOutcome, setPaymentOutcome] = useState<PaymentOutcome>({ status: "idle" });
+  const lastPlanRef = useRef<BillingFrequency | null>(null);
+
+  const dismissOutcome = useCallback(() => {
+    setPaymentOutcome({ status: "idle" });
+  }, []);
 
   const startCheckout = useCallback(
     async (plan: BillingFrequency) => {
+      lastPlanRef.current = plan;
       setError(null);
       setSuccessMessage(null);
+      setPaymentOutcome({ status: "idle" });
       setActivePlanLoading(plan);
 
       try {
@@ -107,6 +130,7 @@ export function useRazorpayCheckout(options: UseRazorpayCheckoutOptions = {}) {
           }) => {
             setIsVerifying(true);
             setError(null);
+            setPaymentOutcome({ status: "verifying", plan });
             try {
               const verifyRes = await fetch("/api/subscriptions/verify", {
                 method: "POST",
@@ -124,12 +148,21 @@ export function useRazorpayCheckout(options: UseRazorpayCheckoutOptions = {}) {
                     "Payment received, but verification is pending. Please click Refresh Status."
                 );
               }
-              setSuccessMessage(
-                `${plan === "MONTHLY" ? "Monthly (₹299/mo)" : "Yearly (₹2,999/yr)"} subscription activated!`
-              );
+              const msg = `${
+                plan === "MONTHLY" ? "Monthly (₹299/mo)" : "Yearly (₹2,999/yr)"
+              } subscription activated!`;
+              setSuccessMessage(msg);
+              setPaymentOutcome({
+                status: "success",
+                plan,
+                paymentId: verifyData.paymentId || response.razorpay_payment_id,
+                subscriptionEndsAt: verifyData.subscriptionEndsAt || null,
+              });
               options.onSuccess?.();
             } catch (verifyErr: any) {
-              setError(verifyErr?.message || "Subscription verification failed.");
+              const msg = verifyErr?.message || "Subscription verification failed.";
+              setError(msg);
+              setPaymentOutcome({ status: "error", plan, message: msg });
             } finally {
               setIsVerifying(false);
               setActivePlanLoading(null);
@@ -143,20 +176,29 @@ export function useRazorpayCheckout(options: UseRazorpayCheckoutOptions = {}) {
             failureResp?.error?.reason ||
             "Payment failed or was declined. Please try again.";
           setError(reason);
+          setPaymentOutcome({ status: "error", plan, message: reason });
           setActivePlanLoading(null);
         });
 
         rzp.open();
       } catch (err: any) {
-        setError(err?.message || "Unable to open Razorpay Checkout.");
+        const msg = err?.message || "Unable to open Razorpay Checkout.";
+        setError(msg);
+        setPaymentOutcome({ status: "error", plan, message: msg });
         setActivePlanLoading(null);
       }
     },
     [options]
   );
 
+  const retryLastPlan = useCallback(() => {
+    const planToRetry = lastPlanRef.current || "MONTHLY";
+    startCheckout(planToRetry);
+  }, [startCheckout]);
+
   return {
     startCheckout,
+    retryLastPlan,
     activePlanLoading,
     isVerifying,
     isBusy: activePlanLoading !== null || isVerifying,
@@ -164,5 +206,7 @@ export function useRazorpayCheckout(options: UseRazorpayCheckoutOptions = {}) {
     setError,
     successMessage,
     setSuccessMessage,
+    paymentOutcome,
+    dismissOutcome,
   };
 }

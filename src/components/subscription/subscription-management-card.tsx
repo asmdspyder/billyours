@@ -17,6 +17,7 @@ import {
 import { AppConfirmDialog } from "@/components/ui/app-confirm-dialog";
 import { AppLoader } from "@/components/ui/app-loader";
 import { useRazorpayCheckout } from "./use-razorpay-checkout";
+import { PaymentStatusOverlay } from "./payment-status-overlay";
 import type { BillingFrequency } from "@/lib/razorpay-core";
 
 export interface SubscriptionPaymentItem {
@@ -223,6 +224,13 @@ export function SubscriptionManagementCard({
 
   return (
     <div id="subscription" className="lg:col-span-12 bg-white p-5 md:p-6 rounded-xl border border-slate-200 shadow-sm space-y-5">
+      <PaymentStatusOverlay
+        outcome={checkout.paymentOutcome}
+        onStartBilling={() => router.push("/app/billing")}
+        onDismiss={checkout.dismissOutcome}
+        onRetry={checkout.retryLastPlan}
+        secondaryLabel="View Subscription Details"
+      />
       <AppConfirmDialog
         open={cancelConfirmOpen}
         title="Cancel recurring subscription?"

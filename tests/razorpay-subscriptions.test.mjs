@@ -11,6 +11,7 @@ import {
   validatePlanEntityMatchesFrequency,
   computeAccountSubscriptionTransition,
 } from "../src/lib/razorpay-core.ts";
+import { normalizeAndValidateEmail } from "../src/lib/email-validation.ts";
 
 if (!process.env.DATABASE_URL && fs.existsSync(".env")) {
   const envContent = fs.readFileSync(".env", "utf8");
@@ -475,4 +476,18 @@ test("Neon DB: Razorpay subscription tables enforce tenant linkage and webhook i
     await sql`DELETE FROM account_subscriptions WHERE account_id = ${accountId};`;
     await sql`DELETE FROM business_accounts WHERE id = ${accountId};`;
   }
+});
+
+test("Email validation normalizes valid addresses and rejects malformed ones", () => {
+  const valid1 = normalizeAndValidateEmail("  Owner@BillYours.in ");
+  assert.equal(valid1.valid, true);
+  assert.equal(valid1.email, "owner@billyours.in");
+
+  assert.equal(normalizeAndValidateEmail("shop.owner+1@gmail.com").valid, true);
+  assert.equal(normalizeAndValidateEmail("invalid-email").valid, false);
+  assert.equal(normalizeAndValidateEmail("user@domain").valid, false);
+  assert.equal(normalizeAndValidateEmail("user@domain.c").valid, false);
+  assert.equal(normalizeAndValidateEmail("user..name@gmail.com").valid, false);
+  assert.equal(normalizeAndValidateEmail("user name@gmail.com").valid, false);
+  assert.equal(normalizeAndValidateEmail("user@.gmail.com").valid, false);
 });

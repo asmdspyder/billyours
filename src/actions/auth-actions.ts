@@ -6,6 +6,7 @@ import crypto from "crypto";
 import { sql } from "@/db";
 import { createSession, clearSession, getCurrentSession } from "@/lib/session";
 import { normalizePhone } from "@/lib/phone-utils";
+import { normalizeAndValidateEmail } from "@/lib/email-validation";
 
 export interface AuthActionResult {
   success: boolean;
@@ -117,19 +118,30 @@ export async function signupAction(
 ): Promise<AuthActionResult> {
   const businessName = (formData.get("businessName") as string)?.trim();
   const ownerName = (formData.get("ownerName") as string)?.trim();
-  const email = (formData.get("email") as string)?.trim().toLowerCase();
+  const rawEmail = (formData.get("email") as string) || "";
   const password = formData.get("password") as string;
+  const confirmPassword = formData.get("confirmPassword") as string;
   const businessType = (formData.get("businessType") as string)?.trim() || "retail";
   const businessPhone = (formData.get("phone") as string)?.trim();
   const rawPlan = (formData.get("selectedPlan") as string)?.trim().toUpperCase();
   const selectedPlan = rawPlan === "MONTHLY" || rawPlan === "YEARLY" ? rawPlan : "TRIAL";
 
-  if (!businessName || !ownerName || !email || !password) {
+  if (!businessName || !ownerName || !rawEmail.trim() || !password || !confirmPassword) {
     return { success: false, error: "Please fill in all required fields." };
   }
 
+  const emailCheck = normalizeAndValidateEmail(rawEmail);
+  if (!emailCheck.valid) {
+    return { success: false, error: emailCheck.error || "Please enter a valid email address." };
+  }
+  const email = emailCheck.email;
+
   if (password.length < 6) {
     return { success: false, error: "Password must be at least 6 characters." };
+  }
+
+  if (password !== confirmPassword) {
+    return { success: false, error: "Passwords do not match. Please re-enter the same password." };
   }
 
   // Check if email already registered
