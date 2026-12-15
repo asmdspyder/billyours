@@ -174,13 +174,13 @@ export function SubscriptionExpiredScreen({
               <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-4 flex flex-col justify-between gap-3">
                 <div>
                   <span className="text-[11px] font-bold uppercase tracking-wider text-blue-700">
-                    Monthly Plan
+                    Monthly Plan · 30 Days
                   </span>
                   <div className="text-2xl font-black text-slate-900 mt-0.5">
                     ₹299 <span className="text-xs font-normal text-slate-500">/ month</span>
                   </div>
                   <p className="text-[11px] text-slate-600 mt-1">
-                    Auto-renews monthly. Cancel anytime.
+                    Direct UPI QR, Card, or Netbanking. No AutoPay.
                   </p>
                 </div>
                 <button
@@ -197,7 +197,7 @@ export function SubscriptionExpiredScreen({
                   ) : (
                     <>
                       <CreditCard className="w-3.5 h-3.5" />
-                      <span>Subscribe ₹299/mo</span>
+                      <span>Pay ₹299 (30 Days)</span>
                     </>
                   )}
                 </button>
@@ -214,7 +214,7 @@ export function SubscriptionExpiredScreen({
                     ₹2,999 <span className="text-xs font-normal text-slate-500">/ year</span>
                   </div>
                   <p className="text-[11px] text-slate-600 mt-1">
-                    ≈ ₹250/mo · 2 months free.
+                    365 days access · No AutoPay.
                   </p>
                 </div>
                 <button
@@ -231,7 +231,7 @@ export function SubscriptionExpiredScreen({
                   ) : (
                     <>
                       <CreditCard className="w-3.5 h-3.5" />
-                      <span>Subscribe ₹2,999/yr</span>
+                      <span>Pay ₹2,999 (365 Days)</span>
                     </>
                   )}
                 </button>

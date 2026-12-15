@@ -110,13 +110,13 @@ export function SignupForm({ initialPlan = "TRIAL" }: SignupFormProps) {
                 value: "MONTHLY",
                 title: "Monthly Plan",
                 price: "₹299/mo",
-                sub: "Auto-renews monthly",
+                sub: "30 days · Direct pay",
               },
               {
                 value: "YEARLY",
                 title: "Yearly Plan",
                 price: "₹2,999/yr",
-                sub: "Save 17% · 2 mo free",
+                sub: "365 days · Save 17%",
               },
             ] as const
           ).map((opt) => {
@@ -343,7 +343,7 @@ export function SignupForm({ initialPlan = "TRIAL" }: SignupFormProps) {
         <ShieldCheck className="w-3.5 h-3.5 text-green-500" />
         {selectedPlan === "TRIAL"
           ? "7-day full access · No payment details needed"
-          : "Secure recurring billing via Razorpay"}
+          : "Direct payment via UPI, Card, or Netbanking (No AutoPay)"}
       </div>
 
       <p className="text-center text-sm text-slate-500 border-t border-slate-100 pt-4">

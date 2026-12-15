@@ -49,6 +49,7 @@ export interface SessionData {
     billingFrequency: "MONTHLY" | "YEARLY" | null;
     razorpayCustomerId: string | null;
     razorpaySubscriptionId: string | null;
+    razorpayOrderId: string | null;
     razorpayPlanId: string | null;
     razorpaySubscriptionStatus: string | null;
     lastPaymentId: string | null;
@@ -151,6 +152,7 @@ export const getCurrentSession = cache(async (): Promise<SessionData | null> => 
       ba.billing_frequency as ba_billing_frequency,
       ba.razorpay_customer_id,
       ba.razorpay_subscription_id,
+      ba.razorpay_order_id,
       ba.razorpay_plan_id,
       ba.razorpay_subscription_status,
       ba.last_payment_id,
@@ -225,6 +227,7 @@ export const getCurrentSession = cache(async (): Promise<SessionData | null> => 
       billingFrequency: (row.ba_billing_frequency || row.ba_subscription_plan || null) as "MONTHLY" | "YEARLY" | null,
       razorpayCustomerId: row.razorpay_customer_id || null,
       razorpaySubscriptionId: row.razorpay_subscription_id || null,
+      razorpayOrderId: row.razorpay_order_id || null,
       razorpayPlanId: row.razorpay_plan_id || null,
       razorpaySubscriptionStatus: row.razorpay_subscription_status || null,
       lastPaymentId: row.last_payment_id || null,

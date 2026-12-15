@@ -6,10 +6,12 @@ import { neon, neonConfig } from "@neondatabase/serverless";
 import {
   SUBSCRIPTION_PLANS,
   verifyRazorpayCheckoutSignature,
+  verifyRazorpayOrderSignature,
   verifyRazorpayWebhookSignature,
   deriveWebhookEventKey,
   validatePlanEntityMatchesFrequency,
   computeAccountSubscriptionTransition,
+  computeDirectOrderActivation,
 } from "../src/lib/razorpay-core.ts";
 import { normalizeAndValidateEmail } from "../src/lib/email-validation.ts";
 
@@ -490,4 +492,107 @@ test("Email validation normalizes valid addresses and rejects malformed ones", (
   assert.equal(normalizeAndValidateEmail("user..name@gmail.com").valid, false);
   assert.equal(normalizeAndValidateEmail("user name@gmail.com").valid, false);
   assert.equal(normalizeAndValidateEmail("user@.gmail.com").valid, false);
+});
+
+test("Direct Pay Order signature verification and period extension work strictly and idempotently", () => {
+  const secret = "direct_pay_secret_123";
+  const orderId = "order_TestOrder001";
+  const paymentId = "pay_TestOrderPay001";
+  const sig = crypto
+    .createHmac("sha256", secret)
+    .update(`${orderId}|${paymentId}`)
+    .digest("hex");
+
+  assert.equal(
+    verifyRazorpayOrderSignature({ orderId, paymentId, signature: sig, keySecret: secret }),
+    true
+  );
+  assert.equal(
+    verifyRazorpayOrderSignature({ orderId, paymentId: "pay_tampered", signature: sig, keySecret: secret }),
+    false
+  );
+
+  const now = new Date("2026-12-15T10:00:00.000Z");
+  // Trial / Expired starts from `now`
+  const monthlyFresh = computeDirectOrderActivation({
+    currentStatus: "TRIAL",
+    currentStartsAt: null,
+    currentEndsAt: null,
+    frequency: "MONTHLY",
+    now,
+  });
+  assert.equal(monthlyFresh.durationDays, 30);
+  assert.equal(
+    monthlyFresh.subscriptionEndsAt.getTime(),
+    now.getTime() + 30 * 24 * 60 * 60 * 1000
+  );
+
+  // Early renewal during active window (e.g. 2 days before expiry) extends from currentEndsAt
+  const existingEnd = new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000);
+  const earlyYearly = computeDirectOrderActivation({
+    currentStatus: "ACTIVE",
+    currentStartsAt: new Date("2026-11-15T10:00:00.000Z"),
+    currentEndsAt: existingEnd,
+    frequency: "YEARLY",
+    now,
+  });
+  assert.equal(earlyYearly.durationDays, 365);
+  assert.equal(
+    earlyYearly.subscriptionEndsAt.getTime(),
+    existingEnd.getTime() + 365 * 24 * 60 * 60 * 1000
+  );
+});
+
+test("Neon DB: Direct pay subscription_orders enforces atomic status <> paid idempotency", async () => {
+  const rawUrl = process.env.DATABASE_URL;
+  assert.ok(rawUrl, "DATABASE_URL is configured");
+  const url = rawUrl
+    .replace(/&channel_binding=require/g, "")
+    .replace(/\?channel_binding=require&?/g, "?");
+  neonConfig.fetchEndpoint = (h) => `https://${h}/sql`;
+  const sql = neon(url);
+
+  const accountId = "acc_ord_test_" + Date.now();
+  const orderRowId = "ord_row_" + Date.now();
+  const rzpOrderId = "order_rzp_" + Date.now();
+  const trialEnds = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+  try {
+    await sql`
+      INSERT INTO business_accounts (
+        id, business_name, owner_name, status, subscription_status, trial_starts_at, trial_ends_at, created_at, updated_at
+      )
+      VALUES (
+        ${accountId}, 'Direct Order Test', 'Owner', 'ACTIVE', 'TRIAL', NOW(), ${trialEnds}, NOW(), NOW()
+      );
+    `;
+
+    await sql`
+      INSERT INTO subscription_orders (
+        id, account_id, razorpay_order_id, billing_frequency, duration_days, amount_paise, currency, status
+      )
+      VALUES (
+        ${orderRowId}, ${accountId}, ${rzpOrderId}, 'MONTHLY', 30, 29900, 'INR', 'created'
+      );
+    `;
+
+    const claim1 = await sql`
+      UPDATE subscription_orders
+      SET status = 'paid', razorpay_payment_id = 'pay_claim_1', paid_at = NOW(), updated_at = NOW()
+      WHERE razorpay_order_id = ${rzpOrderId} AND account_id = ${accountId} AND status <> 'paid'
+      RETURNING id;
+    `;
+    const claim2 = await sql`
+      UPDATE subscription_orders
+      SET status = 'paid', razorpay_payment_id = 'pay_claim_1', paid_at = NOW(), updated_at = NOW()
+      WHERE razorpay_order_id = ${rzpOrderId} AND account_id = ${accountId} AND status <> 'paid'
+      RETURNING id;
+    `;
+
+    assert.equal(claim1.length, 1);
+    assert.equal(claim2.length, 0);
+  } finally {
+    await sql`DELETE FROM subscription_orders WHERE account_id = ${accountId};`;
+    await sql`DELETE FROM business_accounts WHERE id = ${accountId};`;
+  }
 });

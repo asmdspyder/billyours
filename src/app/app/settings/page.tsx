@@ -31,6 +31,7 @@ export default async function SettingsPage() {
   const payments = (overview?.payments || []).map((p: any) => ({
     id: String(p.id),
     razorpayPaymentId: String(p.razorpay_payment_id),
+    razorpayOrderId: p.razorpay_order_id ? String(p.razorpay_order_id) : null,
     razorpaySubscriptionId: p.razorpay_subscription_id ? String(p.razorpay_subscription_id) : null,
     billingFrequency: p.billing_frequency ? String(p.billing_frequency) : null,
     amountPaise: Number(p.amount_paise),
@@ -46,7 +47,7 @@ export default async function SettingsPage() {
       <div>
         <h1 className="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">Business Settings</h1>
         <p className="text-xs md:text-sm text-slate-500">
-          Manage your business information, receipt preferences, and recurring subscription.
+          Manage your business information, receipt preferences, and plan payments.
         </p>
       </div>
 
@@ -61,6 +62,7 @@ export default async function SettingsPage() {
           subscriptionPlan: session.account.subscriptionPlan,
           billingFrequency: session.account.billingFrequency || session.account.subscriptionPlan,
           razorpaySubscriptionId: session.account.razorpaySubscriptionId,
+          razorpayOrderId: session.account.razorpayOrderId,
           razorpayPlanId: session.account.razorpayPlanId,
           razorpaySubscriptionStatus: session.account.razorpaySubscriptionStatus,
           lastPaymentId: session.account.lastPaymentId,

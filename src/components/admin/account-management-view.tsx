@@ -41,6 +41,7 @@ interface AccountDetails {
   billingFrequency?: string | null;
   razorpayCustomerId?: string | null;
   razorpaySubscriptionId?: string | null;
+  razorpayOrderId?: string | null;
   razorpayPlanId?: string | null;
   razorpaySubscriptionStatus?: string | null;
   lastPaymentId?: string | null;
@@ -456,6 +457,12 @@ export function AccountManagementView({
               <p>
                 <strong>Subscription Ends:</strong>{" "}
                 {new Date(account.subscriptionEndsAt).toLocaleString("en-IN")}
+              </p>
+            )}
+            {account.razorpayOrderId && (
+              <p>
+                <strong>Last Order ID:</strong>{" "}
+                <span className="font-mono text-[11px]">{account.razorpayOrderId}</span>
               </p>
             )}
             {account.razorpaySubscriptionId && (

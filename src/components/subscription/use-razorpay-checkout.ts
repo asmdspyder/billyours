@@ -98,8 +98,8 @@ export function useRazorpayCheckout(options: UseRazorpayCheckoutOptions = {}) {
         });
 
         const createData = await createRes.json().catch(() => ({}));
-        if (!createRes.ok || !createData?.subscriptionId || !createData?.keyId) {
-          throw new Error(createData?.error || "Could not create Razorpay subscription.");
+        if (!createRes.ok || !createData?.orderId || !createData?.keyId) {
+          throw new Error(createData?.error || "Could not initiate Razorpay payment.");
         }
 
         if (!window.Razorpay) {
@@ -108,7 +108,9 @@ export function useRazorpayCheckout(options: UseRazorpayCheckoutOptions = {}) {
 
         const rzp = new window.Razorpay({
           key: createData.keyId,
-          subscription_id: createData.subscriptionId,
+          amount: createData.amountPaise,
+          currency: createData.currency || "INR",
+          order_id: createData.orderId,
           name: "BillYours",
           description: createData.description,
           prefill: createData.prefill || {},
@@ -125,7 +127,7 @@ export function useRazorpayCheckout(options: UseRazorpayCheckoutOptions = {}) {
           },
           handler: async (response: {
             razorpay_payment_id: string;
-            razorpay_subscription_id: string;
+            razorpay_order_id: string;
             razorpay_signature: string;
           }) => {
             setIsVerifying(true);
@@ -137,7 +139,7 @@ export function useRazorpayCheckout(options: UseRazorpayCheckoutOptions = {}) {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                   razorpay_payment_id: response.razorpay_payment_id,
-                  razorpay_subscription_id: response.razorpay_subscription_id,
+                  razorpay_order_id: response.razorpay_order_id || createData.orderId,
                   razorpay_signature: response.razorpay_signature,
                 }),
               });
@@ -149,8 +151,8 @@ export function useRazorpayCheckout(options: UseRazorpayCheckoutOptions = {}) {
                 );
               }
               const msg = `${
-                plan === "MONTHLY" ? "Monthly (₹299/mo)" : "Yearly (₹2,999/yr)"
-              } subscription activated!`;
+                plan === "MONTHLY" ? "Monthly (₹299 · 30 days)" : "Yearly (₹2,999 · 365 days)"
+              } plan activated!`;
               setSuccessMessage(msg);
               setPaymentOutcome({
                 status: "success",
@@ -160,7 +162,7 @@ export function useRazorpayCheckout(options: UseRazorpayCheckoutOptions = {}) {
               });
               options.onSuccess?.();
             } catch (verifyErr: any) {
-              const msg = verifyErr?.message || "Subscription verification failed.";
+              const msg = verifyErr?.message || "Payment verification failed.";
               setError(msg);
               setPaymentOutcome({ status: "error", plan, message: msg });
             } finally {

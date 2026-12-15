@@ -98,6 +98,20 @@ export interface RazorpayPaymentEntity {
   created_at?: number;
 }
 
+export interface RazorpayOrderEntity {
+  id: string;
+  entity?: string;
+  amount: number;
+  amount_paid?: number;
+  amount_due?: number;
+  currency: string;
+  receipt?: string | null;
+  status: string;
+  attempts?: number;
+  notes?: Record<string, string> | null;
+  created_at?: number;
+}
+
 export function isValidBillingFrequency(value: unknown): value is BillingFrequency {
   return value === "MONTHLY" || value === "YEARLY";
 }
@@ -125,6 +139,61 @@ export function verifyRazorpayCheckoutSignature(params: {
   const payload = `${paymentId}|${subscriptionId}`;
   const expected = crypto.createHmac("sha256", keySecret).update(payload).digest("hex");
   return timingSafeHexEqual(expected, signature);
+}
+
+/**
+ * Verifies Razorpay Checkout signature for One-Time Direct Pay Orders:
+ * HMAC-SHA256("${razorpay_order_id}|${razorpay_payment_id}", key_secret)
+ */
+export function verifyRazorpayOrderSignature(params: {
+  orderId: string;
+  paymentId: string;
+  signature: string;
+  keySecret: string;
+}): boolean {
+  const { orderId, paymentId, signature, keySecret } = params;
+  if (!orderId || !paymentId || !signature || !keySecret) return false;
+  const payload = `${orderId}|${paymentId}`;
+  const expected = crypto.createHmac("sha256", keySecret).update(payload).digest("hex");
+  return timingSafeHexEqual(expected, signature);
+}
+
+/**
+ * Computes the new period start and end dates for a confirmed one-time direct pay order.
+ * If the account already has an active paid period in the future, extends from that date
+ * so early renewals never forfeit remaining paid days.
+ */
+export function computeDirectOrderActivation(params: {
+  currentStatus: AppSubscriptionStatus;
+  currentStartsAt: Date | null;
+  currentEndsAt: Date | null;
+  frequency: BillingFrequency;
+  now?: Date;
+}): {
+  durationDays: number;
+  periodStart: Date;
+  periodEnd: Date;
+  subscriptionStartsAt: Date;
+  subscriptionEndsAt: Date;
+} {
+  const now = params.now || new Date();
+  const durationDays = SUBSCRIPTION_PLANS[params.frequency].fallbackDays; // 30 or 365
+  const isCurrentlyActivePaid =
+    params.currentStatus === "ACTIVE" &&
+    Boolean(params.currentEndsAt && params.currentEndsAt > now);
+
+  const periodStart = isCurrentlyActivePaid && params.currentEndsAt ? params.currentEndsAt : now;
+  const periodEnd = new Date(periodStart.getTime() + durationDays * 24 * 60 * 60 * 1000);
+  const subscriptionStartsAt =
+    isCurrentlyActivePaid && params.currentStartsAt ? params.currentStartsAt : now;
+
+  return {
+    durationDays,
+    periodStart,
+    periodEnd,
+    subscriptionStartsAt,
+    subscriptionEndsAt: periodEnd,
+  };
 }
 
 /**

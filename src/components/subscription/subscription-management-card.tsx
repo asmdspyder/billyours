@@ -8,13 +8,11 @@ import {
   CheckCircle2,
   AlertCircle,
   RefreshCw,
-  ArrowRightLeft,
-  XCircle,
   Calendar,
   Receipt,
   Sparkles,
+  Clock,
 } from "lucide-react";
-import { AppConfirmDialog } from "@/components/ui/app-confirm-dialog";
 import { AppLoader } from "@/components/ui/app-loader";
 import { useRazorpayCheckout } from "./use-razorpay-checkout";
 import { PaymentStatusOverlay } from "./payment-status-overlay";
@@ -23,6 +21,7 @@ import type { BillingFrequency } from "@/lib/razorpay-core";
 export interface SubscriptionPaymentItem {
   id: string;
   razorpayPaymentId: string;
+  razorpayOrderId?: string | null;
   razorpaySubscriptionId: string | null;
   billingFrequency: string | null;
   amountPaise: number;
@@ -42,6 +41,7 @@ export interface SubscriptionManagementProps {
     subscriptionPlan: BillingFrequency | null;
     billingFrequency: BillingFrequency | null;
     razorpaySubscriptionId: string | null;
+    razorpayOrderId?: string | null;
     razorpayPlanId: string | null;
     razorpaySubscriptionStatus: string | null;
     lastPaymentId: string | null;
@@ -78,10 +78,6 @@ export function SubscriptionManagementCard({
   const router = useRouter();
   const [subState, setSubState] = useState(initialState);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [isCancelling, setIsCancelling] = useState(false);
-  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
-  const [switchConfirmTarget, setSwitchConfirmTarget] = useState<BillingFrequency | null>(null);
-  const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const refreshFromServer = async (syncRazorpay = true) => {
@@ -101,6 +97,7 @@ export function SubscriptionManagementCard({
         subscriptionPlan: data.subscriptionPlan,
         billingFrequency: data.billingFrequency,
         razorpaySubscriptionId: data.razorpaySubscriptionId,
+        razorpayOrderId: data.razorpayOrderId || null,
         razorpayPlanId: data.razorpayPlanId,
         razorpaySubscriptionStatus: data.razorpaySubscriptionStatus,
         lastPaymentId: data.lastPaymentId,
@@ -139,76 +136,37 @@ export function SubscriptionManagementCard({
       if (
         !(
           subState.status === "ACTIVE" &&
-          (subState.billingFrequency || subState.subscriptionPlan) === requested &&
-          !subState.cancelAtPeriodEnd
+          (subState.billingFrequency || subState.subscriptionPlan) === requested
         )
       ) {
         checkout.startCheckout(requested);
       }
     }
-  }, [canManageBilling, subState.status, subState.billingFrequency, subState.subscriptionPlan, subState.cancelAtPeriodEnd, checkout]);
-
-  const handleCancelSubscription = async () => {
-    setIsCancelling(true);
-    setActionError(null);
-    setActionMessage(null);
-    try {
-      const res = await fetch("/api/subscriptions/cancel", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          cancelAtCycleEnd: true,
-          reason: "Cancelled by customer from settings",
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data?.success) {
-        throw new Error(data?.error || "Failed to cancel subscription.");
-      }
-      setCancelConfirmOpen(false);
-      setActionMessage(
-        data.cancelAtPeriodEnd && data.subscriptionEndsAt
-          ? `Subscription cancelled. Your paid access remains active until ${formatDateDisplay(
-              data.subscriptionEndsAt
-            )}.`
-          : "Subscription cancelled."
-      );
-      await refreshFromServer(false);
-    } catch (err: any) {
-      setActionError(err?.message || "Unable to cancel subscription.");
-      setCancelConfirmOpen(false);
-    } finally {
-      setIsCancelling(false);
-    }
-  };
+  }, [canManageBilling, subState.status, subState.billingFrequency, subState.subscriptionPlan, checkout]);
 
   const activePlan = subState.billingFrequency || subState.subscriptionPlan;
   const isPaidActive = subState.status === "ACTIVE";
   const isTrial = subState.status === "TRIAL";
-  const hasActiveRazorpaySub =
-    Boolean(subState.razorpaySubscriptionId) &&
-    isPaidActive &&
-    !subState.cancelAtPeriodEnd &&
-    subState.razorpaySubscriptionStatus !== "cancelled" &&
-    subState.razorpaySubscriptionStatus !== "halted";
-
-  const otherPlan: BillingFrequency = activePlan === "YEARLY" ? "MONTHLY" : "YEARLY";
+  const isPaymentDueSoon = (isPaidActive || isTrial) && subState.daysRemaining <= 3;
 
   const statusBadge = (() => {
-    if (subState.razorpaySubscriptionStatus === "halted") {
-      return { label: "Payment Halted", cls: "bg-red-50 text-red-700 border-red-200" };
-    }
-    if (subState.razorpaySubscriptionStatus === "paused") {
-      return { label: "Paused", cls: "bg-amber-50 text-amber-800 border-amber-200" };
-    }
-    if (isPaidActive && subState.cancelAtPeriodEnd) {
-      return { label: "Cancels at Period End", cls: "bg-amber-50 text-amber-800 border-amber-200" };
-    }
-    if (isPaidActive && subState.razorpaySubscriptionStatus === "pending") {
-      return { label: "Renewal Pending", cls: "bg-amber-50 text-amber-800 border-amber-200" };
+    if (isPaidActive && isPaymentDueSoon) {
+      return {
+        label: `Payment Due (${subState.daysRemaining}d left)`,
+        cls: "bg-amber-50 text-amber-800 border-amber-200",
+      };
     }
     if (isPaidActive) {
-      return { label: "Active Paid Plan", cls: "bg-green-50 text-green-700 border-green-200" };
+      return {
+        label: `Active (${subState.daysRemaining}d left)`,
+        cls: "bg-green-50 text-green-700 border-green-200",
+      };
+    }
+    if (isTrial && isPaymentDueSoon) {
+      return {
+        label: `Trial Ending Soon (${subState.daysRemaining}d left)`,
+        cls: "bg-amber-50 text-amber-800 border-amber-200",
+      };
     }
     if (isTrial) {
       return {
@@ -220,7 +178,7 @@ export function SubscriptionManagementCard({
   })();
 
   const combinedError = checkout.error || actionError;
-  const combinedSuccess = checkout.successMessage || actionMessage;
+  const combinedSuccess = checkout.successMessage;
 
   return (
     <div id="subscription" className="lg:col-span-12 bg-white p-5 md:p-6 rounded-xl border border-slate-200 shadow-sm space-y-5">
@@ -229,44 +187,7 @@ export function SubscriptionManagementCard({
         onStartBilling={() => router.push("/app/billing")}
         onDismiss={checkout.dismissOutcome}
         onRetry={checkout.retryLastPlan}
-        secondaryLabel="View Subscription Details"
-      />
-      <AppConfirmDialog
-        open={cancelConfirmOpen}
-        title="Cancel recurring subscription?"
-        message={
-          subState.subscriptionEndsAt
-            ? `Your recurring auto-renewal will be stopped immediately, and you will keep full access until the end of your current paid period (${formatDateDisplay(
-                subState.subscriptionEndsAt
-              )}).`
-            : "Your recurring subscription will be cancelled at the end of the current billing period."
-        }
-        confirmLabel={isCancelling ? "Cancelling..." : "Cancel at Period End"}
-        tone="danger"
-        isPending={isCancelling}
-        onConfirm={handleCancelSubscription}
-        onCancel={() => setCancelConfirmOpen(false)}
-      />
-
-      <AppConfirmDialog
-        open={switchConfirmTarget !== null}
-        title={`Switch to ${switchConfirmTarget === "YEARLY" ? "Yearly (₹2,999/yr)" : "Monthly (₹299/mo)"}?`}
-        message={
-          switchConfirmTarget === "YEARLY"
-            ? "Switching to the Yearly plan starts a new ₹2,999/year billing cycle today and automatically cancels your current Monthly auto-renewal so you are not double-billed."
-            : "Switching to the Monthly plan starts a new ₹299/month billing cycle today and automatically cancels your current Yearly auto-renewal so you are not double-billed."
-        }
-        confirmLabel="Proceed to Checkout"
-        tone="primary"
-        isPending={checkout.isBusy}
-        onConfirm={() => {
-          const target = switchConfirmTarget;
-          setSwitchConfirmTarget(null);
-          if (target) {
-            checkout.startCheckout(target);
-          }
-        }}
-        onCancel={() => setSwitchConfirmTarget(null)}
+        secondaryLabel="View Plan & Payment Details"
       />
 
       {/* Header */}
@@ -274,9 +195,9 @@ export function SubscriptionManagementCard({
         <div className="flex items-center gap-2">
           <ShieldCheck className="w-5 h-5 text-blue-600" />
           <div>
-            <h2 className="font-bold text-base text-slate-900">Subscription &amp; Billing</h2>
+            <h2 className="font-bold text-base text-slate-900">Plan &amp; Direct Payment</h2>
             <p className="text-xs text-slate-500">
-              Manage your BillYours recurring plan, payment status, and renewals.
+              One-time direct payments via UPI QR, GPay, PhonePe, Card, or Netbanking — no AutoPay.
             </p>
           </div>
         </div>
@@ -296,6 +217,22 @@ export function SubscriptionManagementCard({
           </button>
         </div>
       </div>
+
+      {/* 3-day payment due reminder */}
+      {isPaymentDueSoon && (
+        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center gap-2.5">
+          <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>
+            <strong>Payment Due Reminder:</strong> Your{" "}
+            {isTrial ? "7-day free trial" : `${activePlan || "current"} plan`} expires{" "}
+            {subState.daysRemaining <= 0
+              ? "today"
+              : `in ${subState.daysRemaining} day${subState.daysRemaining === 1 ? "" : "s"}`}{" "}
+            ({formatDateDisplay(isPaidActive ? subState.subscriptionEndsAt : subState.trialEndsAt)}).
+            Pay below to extend your access without interruption.
+          </span>
+        </div>
+      )}
 
       {/* Feedback alerts */}
       {combinedSuccess && (
@@ -325,9 +262,9 @@ export function SubscriptionManagementCard({
           <span className="text-[11px] font-semibold text-slate-400 uppercase">Current Plan</span>
           <p className="font-bold text-sm text-slate-900 mt-0.5">
             {isPaidActive && activePlan === "YEARLY"
-              ? "Yearly Plan (₹2,999/yr)"
+              ? "Yearly Plan (₹2,999 / yr)"
               : isPaidActive && activePlan === "MONTHLY"
-              ? "Monthly Plan (₹299/mo)"
+              ? "Monthly Plan (₹299 / mo)"
               : isPaidActive
               ? "Active Plan (Manual Access)"
               : isTrial
@@ -343,7 +280,7 @@ export function SubscriptionManagementCard({
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
           <span className="text-[11px] font-semibold text-slate-400 uppercase flex items-center gap-1">
             <Calendar className="w-3 h-3" />
-            {isPaidActive ? "Current Period Ends" : "Trial Expiry Date"}
+            {isPaidActive ? "Valid Until" : "Trial Expiry Date"}
           </span>
           <p className="font-bold text-sm text-slate-900 mt-0.5">
             {isPaidActive && subState.subscriptionEndsAt
@@ -360,11 +297,13 @@ export function SubscriptionManagementCard({
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
           <span className="text-[11px] font-semibold text-slate-400 uppercase">Payment Status</span>
           <p className="font-bold text-sm text-slate-900 mt-0.5 capitalize">
-            {subState.razorpaySubscriptionStatus
-              ? subState.razorpaySubscriptionStatus
+            {subState.lastPaymentId
+              ? "Paid (Direct)"
               : isTrial
               ? "Trial (No Charge)"
-              : "Unpaid"}
+              : isPaidActive
+              ? "Active"
+              : "Payment Due"}
           </p>
           {subState.lastPaymentId && (
             <p className="text-[11px] text-slate-500 font-mono truncate mt-0.5" title={subState.lastPaymentId}>
@@ -376,42 +315,31 @@ export function SubscriptionManagementCard({
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
           <span className="text-[11px] font-semibold text-slate-400 uppercase">Account Owner</span>
           <p className="font-bold text-sm text-slate-900 mt-0.5 truncate">{ownerEmail}</p>
-          {subState.razorpaySubscriptionId && (
-            <p className="text-[11px] text-slate-500 font-mono truncate mt-0.5" title={subState.razorpaySubscriptionId}>
-              Sub: {subState.razorpaySubscriptionId}
+          {(subState.razorpayOrderId || subState.razorpaySubscriptionId) && (
+            <p
+              className="text-[11px] text-slate-500 font-mono truncate mt-0.5"
+              title={subState.razorpayOrderId || subState.razorpaySubscriptionId || undefined}
+            >
+              Ref: {subState.razorpayOrderId || subState.razorpaySubscriptionId}
             </p>
           )}
         </div>
       </div>
 
-      {/* Scheduled cancellation banner */}
-      {subState.cancelAtPeriodEnd && isPaidActive && subState.subscriptionEndsAt && (
-        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <strong>Cancellation Scheduled:</strong> Auto-renewal is turned off. You retain full access until{" "}
-            <strong>{formatDateDisplay(subState.subscriptionEndsAt)}</strong>.
-          </div>
-          {canManageBilling && (
-            <button
-              type="button"
-              onClick={() => checkout.startCheckout(activePlan || "MONTHLY")}
-              disabled={checkout.isBusy}
-              className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-xs transition-colors shrink-0 cursor-pointer disabled:opacity-50"
-            >
-              Start New Subscription
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Plan Selection / Upgrade / Switch / Cancel */}
+      {/* Plan Selection / Direct Pay / Early Extension */}
       {canManageBilling && (
-        <div className="space-y-4 pt-1">
+        <div className="space-y-3 pt-1">
+          {isPaidActive && subState.subscriptionEndsAt && (
+            <p className="text-xs text-slate-500">
+              Paying early adds <strong>30 days</strong> (Monthly) or <strong>365 days</strong> (Yearly) on top of your current expiry date ({formatDateDisplay(subState.subscriptionEndsAt)}).
+            </p>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Monthly Plan Card */}
             <div
               className={`rounded-xl border p-4 flex flex-col justify-between gap-3 transition-colors ${
-                isPaidActive && activePlan === "MONTHLY" && !subState.cancelAtPeriodEnd
+                isPaidActive && activePlan === "MONTHLY"
                   ? "border-blue-500 bg-blue-50/40"
                   : "border-slate-200 bg-white"
               }`}
@@ -419,68 +347,48 @@ export function SubscriptionManagementCard({
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-blue-600">
-                    Monthly Plan
+                    Monthly Plan · 30 Days
                   </span>
-                  {isPaidActive && activePlan === "MONTHLY" && !subState.cancelAtPeriodEnd && (
+                  {isPaidActive && activePlan === "MONTHLY" && (
                     <span className="text-[11px] font-bold bg-blue-600 text-white px-2 py-0.5 rounded-full">
                       Current Plan
                     </span>
                   )}
                 </div>
                 <div className="text-2xl font-black text-slate-900">
-                  ₹299 <span className="text-xs font-normal text-slate-500">/ month</span>
+                  ₹299 <span className="text-xs font-normal text-slate-500">/ 30 days</span>
                 </div>
                 <p className="text-xs text-slate-500">
-                  Auto-renews every month via UPI AutoPay, Card, or eMandate. Cancel anytime.
+                  Direct one-time payment via UPI QR, GPay, PhonePe, Card, or Netbanking. No AutoPay.
                 </p>
               </div>
 
-              <div>
-                {isPaidActive && activePlan === "MONTHLY" && !subState.cancelAtPeriodEnd ? (
-                  <button
-                    type="button"
-                    disabled
-                    className="w-full py-2 px-3 rounded-xl bg-blue-100 text-blue-700 font-bold text-xs cursor-default"
-                  >
-                    Active Plan
-                  </button>
-                ) : hasActiveRazorpaySub && activePlan === "YEARLY" ? (
-                  <button
-                    type="button"
-                    onClick={() => setSwitchConfirmTarget("MONTHLY")}
-                    disabled={checkout.isBusy}
-                    className="w-full py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    <ArrowRightLeft className="w-3.5 h-3.5" />
-                    <span>Switch to Monthly (₹299/mo)</span>
-                  </button>
+              <button
+                type="button"
+                onClick={() => checkout.startCheckout("MONTHLY")}
+                disabled={checkout.isBusy}
+                className="w-full py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {checkout.activePlanLoading === "MONTHLY" ? (
+                  <>
+                    <AppLoader size="xs" tone="current" decorative />
+                    <span>Opening Checkout...</span>
+                  </>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => checkout.startCheckout("MONTHLY")}
-                    disabled={checkout.isBusy}
-                    className="w-full py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    {checkout.activePlanLoading === "MONTHLY" ? (
-                      <>
-                        <AppLoader size="xs" tone="current" decorative />
-                        <span>Opening Checkout...</span>
-                      </>
-                    ) : (
-                      <>
-                        <CreditCard className="w-3.5 h-3.5" />
-                        <span>{isPaidActive ? "Renew Monthly (₹299/mo)" : "Subscribe Monthly (₹299/mo)"}</span>
-                      </>
-                    )}
-                  </button>
+                  <>
+                    <CreditCard className="w-3.5 h-3.5" />
+                    <span>
+                      {isPaidActive ? "Extend +30 Days (₹299)" : "Pay ₹299 (30 Days)"}
+                    </span>
+                  </>
                 )}
-              </div>
+              </button>
             </div>
 
             {/* Yearly Plan Card */}
             <div
               className={`rounded-xl border p-4 flex flex-col justify-between gap-3 transition-colors ${
-                isPaidActive && activePlan === "YEARLY" && !subState.cancelAtPeriodEnd
+                isPaidActive && activePlan === "YEARLY"
                   ? "border-blue-500 bg-blue-50/40"
                   : "border-slate-200 bg-white"
               }`}
@@ -491,80 +399,42 @@ export function SubscriptionManagementCard({
                     <Sparkles className="w-3.5 h-3.5" />
                     Yearly Plan · Save 17%
                   </span>
-                  {isPaidActive && activePlan === "YEARLY" && !subState.cancelAtPeriodEnd && (
+                  {isPaidActive && activePlan === "YEARLY" && (
                     <span className="text-[11px] font-bold bg-blue-600 text-white px-2 py-0.5 rounded-full">
                       Current Plan
                     </span>
                   )}
                 </div>
                 <div className="text-2xl font-black text-slate-900">
-                  ₹2,999 <span className="text-xs font-normal text-slate-500">/ year</span>
+                  ₹2,999 <span className="text-xs font-normal text-slate-500">/ 365 days</span>
                 </div>
                 <p className="text-xs text-slate-500">
-                  Best value (≈ ₹250/mo, 2 months free). Auto-renews yearly via Razorpay.
+                  Best value (≈ ₹250/mo, 2 months free). Direct one-time payment — no AutoPay.
                 </p>
               </div>
 
-              <div>
-                {isPaidActive && activePlan === "YEARLY" && !subState.cancelAtPeriodEnd ? (
-                  <button
-                    type="button"
-                    disabled
-                    className="w-full py-2 px-3 rounded-xl bg-blue-100 text-blue-700 font-bold text-xs cursor-default"
-                  >
-                    Active Plan
-                  </button>
-                ) : hasActiveRazorpaySub && activePlan === "MONTHLY" ? (
-                  <button
-                    type="button"
-                    onClick={() => setSwitchConfirmTarget("YEARLY")}
-                    disabled={checkout.isBusy}
-                    className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    <ArrowRightLeft className="w-3.5 h-3.5" />
-                    <span>Upgrade to Yearly (₹2,999/yr)</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => checkout.startCheckout("YEARLY")}
-                    disabled={checkout.isBusy}
-                    className="w-full py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    {checkout.activePlanLoading === "YEARLY" ? (
-                      <>
-                        <AppLoader size="xs" tone="current" decorative />
-                        <span>Opening Checkout...</span>
-                      </>
-                    ) : (
-                      <>
-                        <CreditCard className="w-3.5 h-3.5" />
-                        <span>{isPaidActive ? "Renew Yearly (₹2,999/yr)" : "Subscribe Yearly (₹2,999/yr)"}</span>
-                      </>
-                    )}
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Cancel / Switch footer */}
-          {hasActiveRazorpaySub && (
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-slate-100 text-xs text-slate-500">
-              <span>
-                Want to switch to {otherPlan === "YEARLY" ? "Yearly (₹2,999/yr)" : "Monthly (₹299/mo)"} or cancel auto-renewal?
-              </span>
               <button
                 type="button"
-                onClick={() => setCancelConfirmOpen(true)}
-                disabled={isCancelling || checkout.isBusy}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                onClick={() => checkout.startCheckout("YEARLY")}
+                disabled={checkout.isBusy}
+                className="w-full py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
               >
-                <XCircle className="w-3.5 h-3.5" />
-                <span>Cancel Subscription</span>
+                {checkout.activePlanLoading === "YEARLY" ? (
+                  <>
+                    <AppLoader size="xs" tone="current" decorative />
+                    <span>Opening Checkout...</span>
+                  </>
+                ) : (
+                  <>
+                    <CreditCard className="w-3.5 h-3.5" />
+                    <span>
+                      {isPaidActive ? "Extend +365 Days (₹2,999)" : "Pay ₹2,999 (365 Days)"}
+                    </span>
+                  </>
+                )}
               </button>
             </div>
-          )}
+          </div>
         </div>
       )}
 
@@ -573,7 +443,7 @@ export function SubscriptionManagementCard({
         <div className="space-y-2.5 pt-2 border-t border-slate-100">
           <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 uppercase tracking-wider">
             <Receipt className="w-3.5 h-3.5 text-slate-400" />
-            <span>Recent Subscription Payments</span>
+            <span>Recent Payments</span>
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-slate-200">

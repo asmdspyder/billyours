@@ -4,14 +4,19 @@ import { revalidatePath } from "next/cache";
 import { sql } from "@/db";
 import {
   deriveWebhookEventKey,
+  RazorpayOrderEntity,
   RazorpayPaymentEntity,
   RazorpaySubscriptionEntity,
+  SUBSCRIPTION_PLANS,
   TransitionSource,
   verifyRazorpayWebhookSignature,
 } from "@/lib/razorpay-core";
-import { getRazorpayWebhookSecret } from "@/lib/razorpay";
+import { captureRazorpayPayment, getRazorpayWebhookSecret } from "@/lib/razorpay";
 import {
+  activateDirectOrderPaymentIdempotent,
   cancelSupersededSubscriptions,
+  recordFailedOrderPayment,
+  resolveAccountContextForRazorpayOrder,
   resolveAccountContextForRazorpaySub,
   syncSubscriptionFromRazorpay,
 } from "@/lib/subscription-service";
@@ -27,6 +32,13 @@ const HANDLED_SUBSCRIPTION_EVENTS = new Set<string>([
   "subscription.cancelled",
   "subscription.paused",
   "subscription.resumed",
+]);
+
+const HANDLED_ORDER_EVENTS = new Set<string>([
+  "order.paid",
+  "payment.captured",
+  "payment.authorized",
+  "payment.failed",
 ]);
 
 export async function POST(request: NextRequest) {
@@ -68,12 +80,14 @@ export async function POST(request: NextRequest) {
 
     const eventType = String(payload?.event || "");
     const rzpSub: RazorpaySubscriptionEntity | undefined = payload?.payload?.subscription?.entity;
+    const rzpOrder: RazorpayOrderEntity | undefined = payload?.payload?.order?.entity;
     const rzpPayment: RazorpayPaymentEntity | undefined = payload?.payload?.payment?.entity;
+    const orderId = rzpOrder?.id || rzpPayment?.order_id || null;
 
     const eventKey = deriveWebhookEventKey({
       headerEventId,
       eventType,
-      subscriptionId: rzpSub?.id || null,
+      subscriptionId: rzpSub?.id || orderId || null,
       paymentId: rzpPayment?.id || null,
       createdAt: payload?.created_at || null,
       rawBody,
@@ -87,6 +101,7 @@ export async function POST(request: NextRequest) {
         event_key,
         event_type,
         razorpay_subscription_id,
+        razorpay_order_id,
         razorpay_payment_id,
         processing_status,
         payload,
@@ -97,6 +112,7 @@ export async function POST(request: NextRequest) {
         ${eventKey},
         ${eventType},
         ${rzpSub?.id || null},
+        ${orderId},
         ${rzpPayment?.id || null},
         'PROCESSING',
         ${rawBody},
@@ -118,7 +134,6 @@ export async function POST(request: NextRequest) {
         console.info("[RAZORPAY_WEBHOOK_DUPLICATE]", { eventType, eventKey, existingStatus });
         return NextResponse.json({ received: true, duplicate: true });
       }
-      // Allow retry if a previous attempt FAILED
       eventIdRow = (existing[0]?.id as string) || null;
       if (eventIdRow) {
         await sql`
@@ -131,72 +146,154 @@ export async function POST(request: NextRequest) {
       eventIdRow = inserted[0].id as string;
     }
 
-    // 3. Ignore unrelated events cleanly
-    if (!HANDLED_SUBSCRIPTION_EVENTS.has(eventType) || !rzpSub?.id) {
+    // 3. Handle Direct Pay Order / Payment Events
+    if (HANDLED_ORDER_EVENTS.has(eventType) && orderId && rzpPayment) {
+      const orderCtx = await resolveAccountContextForRazorpayOrder({
+        razorpayOrderId: orderId,
+        notes: (rzpOrder?.notes || (rzpPayment as any)?.notes || null) as Record<string, string> | null,
+        amountPaise: Number(rzpPayment.amount || rzpOrder?.amount || 0),
+      });
+
+      if (!orderCtx) {
+        if (eventIdRow) {
+          await sql`
+            UPDATE razorpay_webhook_events
+            SET processing_status = 'IGNORED',
+                error_message = 'No matching business account found for order',
+                processed_at = NOW()
+            WHERE id = ${eventIdRow};
+          `;
+        }
+        return NextResponse.json({ received: true, ignored: true });
+      }
+
+      if (eventType === "payment.failed") {
+        await recordFailedOrderPayment({
+          accountId: orderCtx.accountId,
+          razorpayOrderId: orderId,
+          frequency: orderCtx.frequency,
+          rzpPayment,
+        });
+      } else {
+        let finalPayment = rzpPayment;
+        const expectedPlan = SUBSCRIPTION_PLANS[orderCtx.frequency];
+        if (String(finalPayment.status || "").toLowerCase() === "authorized") {
+          try {
+            finalPayment = await captureRazorpayPayment(
+              finalPayment.id,
+              expectedPlan.amountPaise,
+              expectedPlan.currency
+            );
+          } catch (capErr) {
+            console.warn("[RAZORPAY_WEBHOOK_CAPTURE_WARN]", (capErr as Error)?.message || capErr);
+          }
+        }
+
+        if (
+          String(finalPayment.status || "").toLowerCase() === "captured" &&
+          Number(finalPayment.amount) === expectedPlan.amountPaise &&
+          String(finalPayment.currency || "").toUpperCase() === expectedPlan.currency
+        ) {
+          await activateDirectOrderPaymentIdempotent({
+            accountId: orderCtx.accountId,
+            razorpayOrderId: orderId,
+            frequency: orderCtx.frequency,
+            rzpPayment: finalPayment,
+          });
+        }
+      }
+
       if (eventIdRow) {
         await sql`
           UPDATE razorpay_webhook_events
-          SET processing_status = 'IGNORED', processed_at = NOW()
+          SET
+            account_id = ${orderCtx.accountId},
+            processing_status = 'PROCESSED',
+            processed_at = NOW()
           WHERE id = ${eventIdRow};
         `;
       }
-      return NextResponse.json({ received: true, ignored: true });
+
+      revalidatePath("/app", "layout");
+      revalidatePath("/app/settings");
+      revalidatePath("/admin/accounts");
+      revalidatePath(`/admin/accounts/${orderCtx.accountId}`);
+
+      console.info("[RAZORPAY_WEBHOOK_PROCESSED]", {
+        eventType,
+        eventKey,
+        accountId: orderCtx.accountId,
+        orderId,
+        paymentId: rzpPayment.id,
+      });
+
+      return NextResponse.json({ received: true, event: eventType, accountId: orderCtx.accountId });
     }
 
-    // 4. Associate strictly with the correct business account ID
-    const ctx = await resolveAccountContextForRazorpaySub(rzpSub);
-    if (!ctx) {
-      console.warn(`[RAZORPAY_WEBHOOK_UNKNOWN_SUB] event=${eventType} sub=${rzpSub.id}`);
+    // 4. Handle legacy subscription events if any remain
+    if (HANDLED_SUBSCRIPTION_EVENTS.has(eventType) && rzpSub?.id) {
+      const ctx = await resolveAccountContextForRazorpaySub(rzpSub);
+      if (!ctx) {
+        if (eventIdRow) {
+          await sql`
+            UPDATE razorpay_webhook_events
+            SET processing_status = 'IGNORED',
+                error_message = 'No matching business account found for subscription',
+                processed_at = NOW()
+            WHERE id = ${eventIdRow};
+          `;
+        }
+        return NextResponse.json({ received: true, ignored: true });
+      }
+
+      await syncSubscriptionFromRazorpay({
+        accountId: ctx.accountId,
+        rzpSub,
+        frequency: ctx.frequency,
+        source: eventType as TransitionSource,
+        rzpPayment: rzpPayment || null,
+      });
+
+      if (eventType === "subscription.activated" || eventType === "subscription.charged") {
+        await cancelSupersededSubscriptions(ctx.accountId, rzpSub.id);
+      }
+
       if (eventIdRow) {
         await sql`
           UPDATE razorpay_webhook_events
-          SET processing_status = 'IGNORED',
-              error_message = 'No matching business account found for subscription',
-              processed_at = NOW()
+          SET
+            account_id = ${ctx.accountId},
+            processing_status = 'PROCESSED',
+            processed_at = NOW()
           WHERE id = ${eventIdRow};
         `;
       }
-      return NextResponse.json({ received: true, ignored: true });
+
+      revalidatePath("/app", "layout");
+      revalidatePath("/app/settings");
+      revalidatePath("/admin/accounts");
+      revalidatePath(`/admin/accounts/${ctx.accountId}`);
+
+      console.info("[RAZORPAY_WEBHOOK_PROCESSED]", {
+        eventType,
+        eventKey,
+        accountId: ctx.accountId,
+        subscriptionId: rzpSub.id,
+        paymentId: rzpPayment?.id || null,
+      });
+
+      return NextResponse.json({ received: true, event: eventType, accountId: ctx.accountId });
     }
 
-    // 5. Apply lifecycle transition & idempotent payment recording
-    await syncSubscriptionFromRazorpay({
-      accountId: ctx.accountId,
-      rzpSub,
-      frequency: ctx.frequency,
-      source: eventType as TransitionSource,
-      rzpPayment: rzpPayment || null,
-    });
-
-    if (eventType === "subscription.activated" || eventType === "subscription.charged") {
-      await cancelSupersededSubscriptions(ctx.accountId, rzpSub.id);
-    }
-
+    // 5. Ignore unrelated events cleanly
     if (eventIdRow) {
       await sql`
         UPDATE razorpay_webhook_events
-        SET
-          account_id = ${ctx.accountId},
-          processing_status = 'PROCESSED',
-          processed_at = NOW()
+        SET processing_status = 'IGNORED', processed_at = NOW()
         WHERE id = ${eventIdRow};
       `;
     }
-
-    revalidatePath("/app", "layout");
-    revalidatePath("/app/settings");
-    revalidatePath("/admin/accounts");
-    revalidatePath(`/admin/accounts/${ctx.accountId}`);
-
-    console.info("[RAZORPAY_WEBHOOK_PROCESSED]", {
-      eventType,
-      eventKey,
-      accountId: ctx.accountId,
-      subscriptionId: rzpSub.id,
-      paymentId: rzpPayment?.id || null,
-    });
-
-    return NextResponse.json({ received: true, event: eventType, accountId: ctx.accountId });
+    return NextResponse.json({ received: true, ignored: true });
   } catch (err: any) {
     console.error("[RAZORPAY_WEBHOOK_ERROR]", err);
     if (eventIdRow) {

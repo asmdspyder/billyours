@@ -39,6 +39,22 @@ export default async function AppLayout({
     );
   }
 
+  const expiryDateObj =
+    subStatus.status === "ACTIVE" && session.account.subscriptionEndsAt
+      ? session.account.subscriptionEndsAt
+      : session.account.trialEndsAt;
+  const expiryDateLabel = expiryDateObj.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  const planLabel =
+    session.account.subscriptionPlan === "YEARLY"
+      ? "Yearly"
+      : session.account.subscriptionPlan === "MONTHLY"
+      ? "Monthly"
+      : null;
+
   return (
     <AppTypography>
       <div className="app-shell h-[100dvh] flex flex-col overflow-hidden">
@@ -53,6 +69,9 @@ export default async function AppLayout({
           status={subStatus.status}
           daysRemaining={subStatus.daysRemaining}
           isExpired={subStatus.isExpired}
+          expiryDateLabel={expiryDateLabel}
+          planLabel={planLabel}
+          isImpersonating={session.isImpersonating}
         />
 
         <AppNavbar

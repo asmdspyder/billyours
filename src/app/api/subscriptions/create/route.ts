@@ -3,13 +3,11 @@ import { z } from "zod";
 import { requireApiAccountOwner } from "@/lib/auth";
 import { SUBSCRIPTION_PLANS } from "@/lib/razorpay-core";
 import {
-  createRazorpaySubscription,
-  ensureRazorpayCustomer,
+  createRazorpayOrder,
   getRazorpayServerCredentials,
   RazorpayApiError,
-  resolveOrCreateRazorpayPlanId,
 } from "@/lib/razorpay";
-import { recordInitiatedSubscription } from "@/lib/subscription-service";
+import { recordInitiatedOrder } from "@/lib/subscription-service";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +25,7 @@ export async function POST(request: NextRequest) {
     const parsed = createSchema.safeParse(raw);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "Invalid subscription plan selected. Choose MONTHLY or YEARLY." },
+        { error: "Invalid plan selected. Choose MONTHLY or YEARLY." },
         { status: 400 }
       );
     }
@@ -36,40 +34,32 @@ export async function POST(request: NextRequest) {
     const planDef = SUBSCRIPTION_PLANS[frequency];
     const { publicKeyId } = getRazorpayServerCredentials();
 
-    const razorpayPlanId = await resolveOrCreateRazorpayPlanId(frequency);
-    const customerId = await ensureRazorpayCustomer({
-      accountId: session.account.id,
-      name: session.account.businessName || session.account.ownerName,
-      email: session.account.businessEmail || session.user.email,
-      phone: session.account.businessPhone,
-      existingCustomerId: session.account.razorpayCustomerId,
-    });
-
-    const rzpSub = await createRazorpaySubscription({
-      planId: razorpayPlanId,
+    const rzpOrder = await createRazorpayOrder({
       frequency,
       accountId: session.account.id,
       userId: session.user.id,
       businessName: session.account.businessName,
-      customerId,
     });
 
-    await recordInitiatedSubscription({
+    await recordInitiatedOrder({
       accountId: session.account.id,
       userId: session.user.id,
       frequency,
-      rzpSub,
-      customerId,
+      rzpOrder,
     });
 
     return NextResponse.json({
-      subscriptionId: rzpSub.id,
+      orderId: rzpOrder.id,
       keyId: publicKeyId,
       plan: frequency,
       amountPaise: planDef.amountPaise,
       currency: planDef.currency,
+      durationDays: planDef.fallbackDays,
       businessName: session.account.businessName,
-      description: planDef.description,
+      description:
+        frequency === "MONTHLY"
+          ? "BillYours Monthly Plan (₹299 · 30 days)"
+          : "BillYours Yearly Plan (₹2,999 · 365 days)",
       prefill: {
         name: session.account.ownerName || session.user.name,
         email: session.account.businessEmail || session.user.email,
@@ -77,7 +67,7 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (err: any) {
-    console.error("[SUBSCRIPTION_CREATE_ERROR]", err);
+    console.error("[ORDER_CREATE_ERROR]", err);
     if (err instanceof RazorpayApiError) {
       return NextResponse.json(
         { error: err.message, code: err.razorpayCode || "RAZORPAY_ERROR" },
@@ -85,7 +75,7 @@ export async function POST(request: NextRequest) {
       );
     }
     return NextResponse.json(
-      { error: "Unable to initiate Razorpay subscription. Please try again." },
+      { error: "Unable to initiate Razorpay payment. Please try again." },
       { status: 500 }
     );
   }

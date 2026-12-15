@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { sql } from "@/db";
 import {
   BillingFrequency,
+  RazorpayOrderEntity,
   RazorpayPaymentEntity,
   RazorpayPlanEntity,
   RazorpaySubscriptionEntity,
@@ -344,6 +345,67 @@ export async function cancelRazorpaySubscription(
       method: "POST",
       body: {
         cancel_at_cycle_end: cancelAtCycleEnd ? 1 : 0,
+      },
+    }
+  );
+}
+
+export async function createRazorpayOrder(params: {
+  frequency: BillingFrequency;
+  accountId: string;
+  userId: string;
+  businessName: string;
+}): Promise<RazorpayOrderEntity> {
+  const def = SUBSCRIPTION_PLANS[params.frequency];
+  const shortAcc = params.accountId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 14);
+  const receipt = `by_${shortAcc}_${Date.now()}`.slice(0, 40);
+
+  return razorpayRequest<RazorpayOrderEntity>("/orders", {
+    method: "POST",
+    body: {
+      amount: def.amountPaise,
+      currency: def.currency,
+      receipt,
+      notes: {
+        app: "billyours",
+        account_id: params.accountId,
+        initiated_by_user_id: params.userId,
+        billing_frequency: params.frequency,
+        duration_days: String(def.fallbackDays),
+        business_name: params.businessName.slice(0, 120),
+      },
+    },
+  });
+}
+
+export async function fetchRazorpayOrder(
+  razorpayOrderId: string
+): Promise<RazorpayOrderEntity> {
+  return razorpayRequest<RazorpayOrderEntity>(
+    `/orders/${encodeURIComponent(razorpayOrderId)}`
+  );
+}
+
+export async function fetchRazorpayOrderPayments(
+  razorpayOrderId: string
+): Promise<{ items: RazorpayPaymentEntity[] }> {
+  return razorpayRequest<{ items: RazorpayPaymentEntity[] }>(
+    `/orders/${encodeURIComponent(razorpayOrderId)}/payments`
+  );
+}
+
+export async function captureRazorpayPayment(
+  razorpayPaymentId: string,
+  amountPaise: number,
+  currency: string = "INR"
+): Promise<RazorpayPaymentEntity> {
+  return razorpayRequest<RazorpayPaymentEntity>(
+    `/payments/${encodeURIComponent(razorpayPaymentId)}/capture`,
+    {
+      method: "POST",
+      body: {
+        amount: amountPaise,
+        currency,
       },
     }
   );

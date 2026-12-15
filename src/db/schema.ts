@@ -60,6 +60,7 @@ export const businessAccounts = pgTable(
     billingFrequency: varchar("billing_frequency", { length: 20 }), // 'MONTHLY' | 'YEARLY'
     razorpayCustomerId: varchar("razorpay_customer_id", { length: 100 }),
     razorpaySubscriptionId: varchar("razorpay_subscription_id", { length: 100 }),
+    razorpayOrderId: varchar("razorpay_order_id", { length: 100 }),
     razorpayPlanId: varchar("razorpay_plan_id", { length: 100 }),
     razorpaySubscriptionStatus: varchar("razorpay_subscription_status", { length: 50 }), // 'created' | 'authenticated' | 'active' | 'pending' | 'halted' | 'paused' | 'cancelled' | 'completed' | 'expired'
     lastPaymentId: varchar("last_payment_id", { length: 100 }),
@@ -551,6 +552,7 @@ export const subscriptionPayments = pgTable(
       { onDelete: "set null" }
     ),
     razorpaySubscriptionId: varchar("razorpay_subscription_id", { length: 100 }),
+    razorpayOrderId: varchar("razorpay_order_id", { length: 100 }),
     razorpayPaymentId: varchar("razorpay_payment_id", { length: 100 }).notNull().unique(),
     razorpayInvoiceId: varchar("razorpay_invoice_id", { length: 100 }),
     billingFrequency: varchar("billing_frequency", { length: 20 }),
@@ -578,6 +580,7 @@ export const razorpayWebhookEvents = pgTable(
     eventKey: varchar("event_key", { length: 255 }).notNull().unique(),
     eventType: varchar("event_type", { length: 100 }).notNull(),
     razorpaySubscriptionId: varchar("razorpay_subscription_id", { length: 100 }),
+    razorpayOrderId: varchar("razorpay_order_id", { length: 100 }),
     razorpayPaymentId: varchar("razorpay_payment_id", { length: 100 }),
     accountId: varchar("account_id", { length: 64 }).references(() => businessAccounts.id, {
       onDelete: "set null",
@@ -591,6 +594,36 @@ export const razorpayWebhookEvents = pgTable(
   (table) => [
     index("idx_rzp_webhook_event_type").on(table.eventType, table.receivedAt),
     index("idx_rzp_webhook_sub").on(table.razorpaySubscriptionId),
+  ]
+);
+
+// 20. Subscription Orders (One-time direct pay Razorpay orders per business account)
+export const subscriptionOrders = pgTable(
+  "subscription_orders",
+  {
+    id: varchar("id", { length: 64 }).primaryKey(),
+    accountId: varchar("account_id", { length: 64 })
+      .notNull()
+      .references(() => businessAccounts.id, { onDelete: "cascade" }),
+    initiatedByUserId: varchar("initiated_by_user_id", { length: 64 }).references(() => users.id, {
+      onDelete: "set null",
+    }),
+    razorpayOrderId: varchar("razorpay_order_id", { length: 100 }).notNull().unique(),
+    razorpayPaymentId: varchar("razorpay_payment_id", { length: 100 }),
+    billingFrequency: varchar("billing_frequency", { length: 20 }).notNull(), // 'MONTHLY' | 'YEARLY'
+    durationDays: integer("duration_days").notNull(),
+    amountPaise: integer("amount_paise").notNull(),
+    currency: varchar("currency", { length: 10 }).notNull().default("INR"),
+    status: varchar("status", { length: 30 }).notNull().default("created"), // 'created' | 'paid' | 'failed'
+    periodStart: timestamp("period_start", { withTimezone: true }),
+    periodEnd: timestamp("period_end", { withTimezone: true }),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_sub_orders_account").on(table.accountId, table.createdAt),
+    index("idx_sub_orders_status").on(table.accountId, table.status),
   ]
 );
 

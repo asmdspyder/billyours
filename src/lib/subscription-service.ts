@@ -4,14 +4,20 @@ import {
   AppSubscriptionStatus,
   BillingFrequency,
   computeAccountSubscriptionTransition,
+  computeDirectOrderActivation,
   isValidBillingFrequency,
+  RazorpayOrderEntity,
   RazorpayPaymentEntity,
   RazorpaySubscriptionEntity,
   SUBSCRIPTION_PLANS,
   TransitionSource,
   unixSecondsToDate,
 } from "./razorpay-core";
-import { cancelRazorpaySubscription, fetchRazorpaySubscription } from "./razorpay";
+import {
+  cancelRazorpaySubscription,
+  fetchRazorpayOrderPayments,
+  fetchRazorpaySubscription,
+} from "./razorpay";
 
 export async function recordInitiatedSubscription(params: {
   accountId: string;
@@ -145,7 +151,8 @@ export async function resolveAccountContextForRazorpaySub(
 export async function recordSubscriptionPaymentIdempotent(params: {
   accountId: string;
   localSubId: string | null;
-  razorpaySubscriptionId: string;
+  razorpaySubscriptionId: string | null;
+  razorpayOrderId?: string | null;
   frequency: BillingFrequency;
   rzpPayment: RazorpayPaymentEntity;
   periodStart?: Date | null;
@@ -161,6 +168,7 @@ export async function recordSubscriptionPaymentIdempotent(params: {
       account_id,
       subscription_id,
       razorpay_subscription_id,
+      razorpay_order_id,
       razorpay_payment_id,
       razorpay_invoice_id,
       billing_frequency,
@@ -179,6 +187,7 @@ export async function recordSubscriptionPaymentIdempotent(params: {
       ${params.accountId},
       ${params.localSubId},
       ${params.razorpaySubscriptionId},
+      ${params.razorpayOrderId || rzpPayment.order_id || null},
       ${rzpPayment.id},
       ${rzpPayment.invoice_id || null},
       ${params.frequency},
@@ -191,6 +200,7 @@ export async function recordSubscriptionPaymentIdempotent(params: {
       ${paidAt.toISOString()},
       ${JSON.stringify({
         id: rzpPayment.id,
+        order_id: params.razorpayOrderId || rzpPayment.order_id || null,
         status: rzpPayment.status,
         amount: rzpPayment.amount,
         method: rzpPayment.method,
@@ -207,6 +217,7 @@ export async function recordSubscriptionPaymentIdempotent(params: {
         ELSE EXCLUDED.status
       END,
       subscription_id = COALESCE(subscription_payments.subscription_id, EXCLUDED.subscription_id),
+      razorpay_order_id = COALESCE(subscription_payments.razorpay_order_id, EXCLUDED.razorpay_order_id),
       razorpay_invoice_id = COALESCE(subscription_payments.razorpay_invoice_id, EXCLUDED.razorpay_invoice_id),
       method = COALESCE(subscription_payments.method, EXCLUDED.method),
       period_start = COALESCE(subscription_payments.period_start, EXCLUDED.period_start),
@@ -476,6 +487,7 @@ export async function getAccountSubscriptionOverview(accountId: string) {
         billing_frequency,
         razorpay_customer_id,
         razorpay_subscription_id,
+        razorpay_order_id,
         razorpay_plan_id,
         razorpay_subscription_status,
         last_payment_id,
@@ -519,6 +531,7 @@ export async function getAccountSubscriptionOverview(accountId: string) {
       SELECT
         id,
         razorpay_subscription_id,
+        razorpay_order_id,
         razorpay_payment_id,
         razorpay_invoice_id,
         billing_frequency,
@@ -544,4 +557,302 @@ export async function getAccountSubscriptionOverview(accountId: string) {
     subscriptions,
     payments,
   };
+}
+
+/**
+ * Records a pending one-time Razorpay Order before Checkout opens.
+ * Does NOT grant paid access.
+ */
+export async function recordInitiatedOrder(params: {
+  accountId: string;
+  userId: string;
+  frequency: BillingFrequency;
+  rzpOrder: RazorpayOrderEntity;
+}): Promise<string> {
+  const id = "ord_" + crypto.randomBytes(8).toString("hex");
+  const def = SUBSCRIPTION_PLANS[params.frequency];
+
+  await sql`
+    INSERT INTO subscription_orders (
+      id,
+      account_id,
+      initiated_by_user_id,
+      razorpay_order_id,
+      billing_frequency,
+      duration_days,
+      amount_paise,
+      currency,
+      status,
+      created_at,
+      updated_at
+    )
+    VALUES (
+      ${id},
+      ${params.accountId},
+      ${params.userId},
+      ${params.rzpOrder.id},
+      ${params.frequency},
+      ${def.fallbackDays},
+      ${def.amountPaise},
+      ${def.currency},
+      'created',
+      NOW(),
+      NOW()
+    )
+    ON CONFLICT (razorpay_order_id) DO NOTHING;
+  `;
+
+  return id;
+}
+
+export async function resolveAccountContextForRazorpayOrder(params: {
+  razorpayOrderId: string;
+  notes?: Record<string, string> | null;
+  amountPaise?: number;
+}): Promise<{
+  accountId: string;
+  frequency: BillingFrequency;
+} | null> {
+  const existing = await sql`
+    SELECT account_id, billing_frequency
+    FROM subscription_orders
+    WHERE razorpay_order_id = ${params.razorpayOrderId}
+    LIMIT 1;
+  `;
+
+  if (existing.length > 0 && isValidBillingFrequency(existing[0].billing_frequency)) {
+    return {
+      accountId: existing[0].account_id as string,
+      frequency: existing[0].billing_frequency,
+    };
+  }
+
+  const notesAccountId = params.notes?.account_id?.trim();
+  if (!notesAccountId) return null;
+
+  const accRows = await sql`
+    SELECT id FROM business_accounts WHERE id = ${notesAccountId} LIMIT 1;
+  `;
+  if (accRows.length === 0) return null;
+
+  const notesFreq = params.notes?.billing_frequency;
+  let frequency: BillingFrequency = "MONTHLY";
+  if (isValidBillingFrequency(notesFreq)) {
+    frequency = notesFreq;
+  } else if (params.amountPaise === SUBSCRIPTION_PLANS.YEARLY.amountPaise) {
+    frequency = "YEARLY";
+  }
+
+  return { accountId: notesAccountId, frequency };
+}
+
+/**
+ * Atomically activates/extends paid access for a verified direct-pay Razorpay Order.
+ * Uses `WHERE status <> 'paid'` so concurrent /verify and webhook calls never double-extend expiry.
+ */
+export async function activateDirectOrderPaymentIdempotent(params: {
+  accountId: string;
+  razorpayOrderId: string;
+  frequency: BillingFrequency;
+  rzpPayment: RazorpayPaymentEntity;
+}): Promise<{
+  alreadyProcessed: boolean;
+  subscriptionStatus: AppSubscriptionStatus;
+  subscriptionPlan: BillingFrequency;
+  subscriptionEndsAt: Date | null;
+}> {
+  const { accountId, razorpayOrderId, frequency, rzpPayment } = params;
+  const def = SUBSCRIPTION_PLANS[frequency];
+  const paidAt = unixSecondsToDate(rzpPayment.created_at) || new Date();
+
+  // Ensure order row exists (in case webhook arrived for an order noted directly)
+  const fallbackOrderId = "ord_" + crypto.randomBytes(8).toString("hex");
+  await sql`
+    INSERT INTO subscription_orders (
+      id, account_id, razorpay_order_id, billing_frequency, duration_days, amount_paise, currency, status, created_at, updated_at
+    )
+    VALUES (
+      ${fallbackOrderId}, ${accountId}, ${razorpayOrderId}, ${frequency}, ${def.fallbackDays}, ${def.amountPaise}, ${def.currency}, 'created', NOW(), NOW()
+    )
+    ON CONFLICT (razorpay_order_id) DO NOTHING;
+  `;
+
+  // Atomic claim: only ONE caller transitions this order from created/failed -> paid
+  const claimed = await sql`
+    UPDATE subscription_orders
+    SET
+      status = 'paid',
+      razorpay_payment_id = ${rzpPayment.id},
+      paid_at = ${paidAt.toISOString()},
+      updated_at = NOW()
+    WHERE razorpay_order_id = ${razorpayOrderId}
+      AND account_id = ${accountId}
+      AND status <> 'paid'
+    RETURNING id, billing_frequency;
+  `;
+
+  if (claimed.length === 0) {
+    // Already processed by a concurrent /verify or webhook — record payment idempotently and return current dates
+    const currentAcc = await sql`
+      SELECT subscription_status, subscription_plan, subscription_ends_at
+      FROM business_accounts
+      WHERE id = ${accountId}
+      LIMIT 1;
+    `;
+    const orderRow = await sql`
+      SELECT period_start, period_end
+      FROM subscription_orders
+      WHERE razorpay_order_id = ${razorpayOrderId}
+      LIMIT 1;
+    `;
+    await recordSubscriptionPaymentIdempotent({
+      accountId,
+      localSubId: null,
+      razorpaySubscriptionId: null,
+      razorpayOrderId,
+      frequency,
+      rzpPayment,
+      periodStart: orderRow[0]?.period_start ? new Date(orderRow[0].period_start) : null,
+      periodEnd: orderRow[0]?.period_end ? new Date(orderRow[0].period_end) : null,
+    });
+
+    return {
+      alreadyProcessed: true,
+      subscriptionStatus: (currentAcc[0]?.subscription_status || "ACTIVE") as AppSubscriptionStatus,
+      subscriptionPlan:
+        (isValidBillingFrequency(currentAcc[0]?.subscription_plan)
+          ? currentAcc[0].subscription_plan
+          : frequency) as BillingFrequency,
+      subscriptionEndsAt: currentAcc[0]?.subscription_ends_at
+        ? new Date(currentAcc[0].subscription_ends_at)
+        : null,
+    };
+  }
+
+  const accRows = await sql`
+    SELECT subscription_status, subscription_starts_at, subscription_ends_at
+    FROM business_accounts
+    WHERE id = ${accountId}
+    LIMIT 1;
+  `;
+  if (accRows.length === 0) {
+    throw new Error(`Business account ${accountId} not found.`);
+  }
+
+  const acc = accRows[0];
+  const activation = computeDirectOrderActivation({
+    currentStatus: acc.subscription_status as AppSubscriptionStatus,
+    currentStartsAt: acc.subscription_starts_at ? new Date(acc.subscription_starts_at) : null,
+    currentEndsAt: acc.subscription_ends_at ? new Date(acc.subscription_ends_at) : null,
+    frequency,
+  });
+
+  await sql`
+    UPDATE subscription_orders
+    SET
+      period_start = ${activation.periodStart.toISOString()},
+      period_end = ${activation.periodEnd.toISOString()},
+      updated_at = NOW()
+    WHERE razorpay_order_id = ${razorpayOrderId};
+  `;
+
+  await recordSubscriptionPaymentIdempotent({
+    accountId,
+    localSubId: null,
+    razorpaySubscriptionId: null,
+    razorpayOrderId,
+    frequency,
+    rzpPayment,
+    periodStart: activation.periodStart,
+    periodEnd: activation.periodEnd,
+  });
+
+  await sql`
+    UPDATE business_accounts
+    SET
+      subscription_status = 'ACTIVE',
+      subscription_plan = ${frequency},
+      billing_frequency = ${frequency},
+      razorpay_order_id = ${razorpayOrderId},
+      razorpay_subscription_id = NULL,
+      razorpay_plan_id = NULL,
+      razorpay_subscription_status = 'paid',
+      subscription_starts_at = ${activation.subscriptionStartsAt.toISOString()},
+      subscription_ends_at = ${activation.subscriptionEndsAt.toISOString()},
+      cancel_at_period_end = false,
+      cancelled_at = NULL,
+      cancellation_reason = NULL,
+      last_payment_id = ${rzpPayment.id},
+      last_payment_at = ${paidAt.toISOString()},
+      updated_at = NOW()
+    WHERE id = ${accountId};
+  `;
+
+  return {
+    alreadyProcessed: false,
+    subscriptionStatus: "ACTIVE",
+    subscriptionPlan: frequency,
+    subscriptionEndsAt: activation.subscriptionEndsAt,
+  };
+}
+
+export async function recordFailedOrderPayment(params: {
+  accountId: string;
+  razorpayOrderId: string | null;
+  frequency: BillingFrequency;
+  rzpPayment: RazorpayPaymentEntity;
+}): Promise<void> {
+  await recordSubscriptionPaymentIdempotent({
+    accountId: params.accountId,
+    localSubId: null,
+    razorpaySubscriptionId: null,
+    razorpayOrderId: params.razorpayOrderId,
+    frequency: params.frequency,
+    rzpPayment: params.rzpPayment,
+  });
+
+  if (params.razorpayOrderId) {
+    await sql`
+      UPDATE subscription_orders
+      SET status = 'failed', updated_at = NOW()
+      WHERE razorpay_order_id = ${params.razorpayOrderId}
+        AND account_id = ${params.accountId}
+        AND status = 'created';
+    `;
+  }
+}
+
+/**
+ * Checks the latest pending direct-pay Razorpay Order for this account and activates
+ * it if Razorpay already captured/authorized a payment.
+ */
+export async function syncLatestAccountOrder(accountId: string): Promise<void> {
+  const pendingOrders = await sql`
+    SELECT razorpay_order_id, billing_frequency
+    FROM subscription_orders
+    WHERE account_id = ${accountId}
+      AND status IN ('created', 'failed')
+    ORDER BY created_at DESC
+    LIMIT 3;
+  `;
+
+  for (const row of pendingOrders) {
+    const orderId = row.razorpay_order_id as string;
+    const freq = isValidBillingFrequency(row.billing_frequency)
+      ? row.billing_frequency
+      : "MONTHLY";
+    const paymentsRes = await fetchRazorpayOrderPayments(orderId);
+    const paidPayment = (paymentsRes.items || []).find(
+      (p) => p.status === "captured" || p.status === "authorized"
+    );
+    if (paidPayment) {
+      await activateDirectOrderPaymentIdempotent({
+        accountId,
+        razorpayOrderId: orderId,
+        frequency: freq,
+        rzpPayment: paidPayment,
+      });
+      break;
+    }
+  }
 }

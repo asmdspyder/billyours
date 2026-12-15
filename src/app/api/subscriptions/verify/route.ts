@@ -6,25 +6,22 @@ import { requireApiAccountOwner } from "@/lib/auth";
 import {
   isValidBillingFrequency,
   SUBSCRIPTION_PLANS,
-  verifyRazorpayCheckoutSignature,
+  verifyRazorpayOrderSignature,
 } from "@/lib/razorpay-core";
 import {
+  captureRazorpayPayment,
+  fetchRazorpayOrder,
   fetchRazorpayPayment,
-  fetchRazorpaySubscription,
   getRazorpayServerCredentials,
   RazorpayApiError,
 } from "@/lib/razorpay";
-import {
-  cancelSupersededSubscriptions,
-  resolveBillingFrequencyForPlanId,
-  syncSubscriptionFromRazorpay,
-} from "@/lib/subscription-service";
+import { activateDirectOrderPaymentIdempotent } from "@/lib/subscription-service";
 
 export const dynamic = "force-dynamic";
 
 const verifySchema = z.object({
   razorpay_payment_id: z.string().min(5).max(120),
-  razorpay_subscription_id: z.string().min(5).max(120),
+  razorpay_order_id: z.string().min(5).max(120),
   razorpay_signature: z.string().min(10).max(256),
 });
 
@@ -43,35 +40,35 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { razorpay_payment_id, razorpay_subscription_id, razorpay_signature } = parsed.data;
+    const { razorpay_payment_id, razorpay_order_id, razorpay_signature } = parsed.data;
 
-    // 1. Verify subscription belongs to this business account
-    const localSubs = await sql`
-      SELECT id, account_id, razorpay_plan_id, billing_frequency
-      FROM account_subscriptions
-      WHERE razorpay_subscription_id = ${razorpay_subscription_id}
+    // 1. Verify order belongs to this business account
+    const localOrders = await sql`
+      SELECT id, account_id, billing_frequency, amount_paise
+      FROM subscription_orders
+      WHERE razorpay_order_id = ${razorpay_order_id}
       LIMIT 1;
     `;
 
-    if (localSubs.length === 0 || localSubs[0].account_id !== session.account.id) {
+    if (localOrders.length === 0 || localOrders[0].account_id !== session.account.id) {
       return NextResponse.json(
-        { error: "Subscription does not belong to this business account." },
+        { error: "Order does not belong to this business account." },
         { status: 403 }
       );
     }
 
-    // 2. Verify Razorpay Checkout HMAC signature
+    // 2. Verify Razorpay Checkout Order HMAC signature
     const { keySecret } = getRazorpayServerCredentials();
-    const sigValid = verifyRazorpayCheckoutSignature({
+    const sigValid = verifyRazorpayOrderSignature({
+      orderId: razorpay_order_id,
       paymentId: razorpay_payment_id,
-      subscriptionId: razorpay_subscription_id,
       signature: razorpay_signature,
       keySecret,
     });
 
     if (!sigValid) {
       console.warn(
-        `[SUBSCRIPTION_VERIFY_SIG_INVALID] account=${session.account.id} sub=${razorpay_subscription_id}`
+        `[ORDER_VERIFY_SIG_INVALID] account=${session.account.id} order=${razorpay_order_id}`
       );
       return NextResponse.json(
         { error: "Invalid payment signature. Verification failed." },
@@ -79,61 +76,68 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 3. Fetch authoritative subscription & payment from Razorpay API
-    const [rzpSub, rzpPayment] = await Promise.all([
-      fetchRazorpaySubscription(razorpay_subscription_id),
+    // 3. Fetch authoritative order & payment from Razorpay API
+    const [rzpOrder, rawPayment] = await Promise.all([
+      fetchRazorpayOrder(razorpay_order_id),
       fetchRazorpayPayment(razorpay_payment_id),
     ]);
 
-    if (rzpSub.notes?.account_id && rzpSub.notes.account_id !== session.account.id) {
+    if (rzpOrder.notes?.account_id && rzpOrder.notes.account_id !== session.account.id) {
       return NextResponse.json(
-        { error: "Subscription account mismatch." },
+        { error: "Order account mismatch." },
         { status: 403 }
       );
     }
 
-    const paymentStatus = String(rzpPayment.status || "").toLowerCase();
-    if (paymentStatus !== "captured" && paymentStatus !== "authorized") {
+    if (rawPayment.order_id && rawPayment.order_id !== razorpay_order_id) {
       return NextResponse.json(
-        { error: `Payment is in status '${paymentStatus}' and not yet confirmed.` },
+        { error: "Payment does not belong to this order." },
         { status: 400 }
       );
     }
 
-    const frequency =
-      (isValidBillingFrequency(localSubs[0].billing_frequency)
-        ? localSubs[0].billing_frequency
-        : await resolveBillingFrequencyForPlanId(
-            rzpSub.plan_id,
-            rzpSub.notes?.billing_frequency
-          )) || "MONTHLY";
-
+    const frequency = isValidBillingFrequency(localOrders[0].billing_frequency)
+      ? localOrders[0].billing_frequency
+      : "MONTHLY";
     const expectedPlan = SUBSCRIPTION_PLANS[frequency];
-    if (String(rzpPayment.currency || "").toUpperCase() !== expectedPlan.currency) {
+
+    if (
+      Number(rzpOrder.amount) !== expectedPlan.amountPaise ||
+      Number(rawPayment.amount) !== expectedPlan.amountPaise ||
+      String(rawPayment.currency || "").toUpperCase() !== expectedPlan.currency
+    ) {
       return NextResponse.json(
-        { error: "Payment currency mismatch." },
+        { error: "Payment amount or currency mismatch." },
         { status: 400 }
       );
     }
 
-    if (rzpSub.plan_id !== localSubs[0].razorpay_plan_id) {
+    let rzpPayment = rawPayment;
+    let paymentStatus = String(rzpPayment.status || "").toLowerCase();
+
+    if (paymentStatus === "authorized") {
+      rzpPayment = await captureRazorpayPayment(
+        razorpay_payment_id,
+        expectedPlan.amountPaise,
+        expectedPlan.currency
+      );
+      paymentStatus = String(rzpPayment.status || "").toLowerCase();
+    }
+
+    if (paymentStatus !== "captured") {
       return NextResponse.json(
-        { error: "Subscription plan mismatch." },
+        { error: `Payment is in status '${paymentStatus}' and not yet captured.` },
         { status: 400 }
       );
     }
 
-    // 4. Sync subscription and record payment idempotently
-    const { transition } = await syncSubscriptionFromRazorpay({
+    // 4. Atomically activate/extend account access and record payment idempotently
+    const result = await activateDirectOrderPaymentIdempotent({
       accountId: session.account.id,
-      rzpSub,
+      razorpayOrderId: razorpay_order_id,
       frequency,
-      source: "verify",
       rzpPayment,
     });
-
-    // 5. Cancel any older active Razorpay subscription if switching plans
-    await cancelSupersededSubscriptions(session.account.id, rzpSub.id);
 
     revalidatePath("/app", "layout");
     revalidatePath("/app/settings");
@@ -142,16 +146,17 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      subscriptionStatus: transition.subscriptionStatus,
-      subscriptionPlan: transition.subscriptionPlan,
-      razorpaySubscriptionStatus: transition.razorpaySubscriptionStatus,
-      subscriptionEndsAt: transition.subscriptionEndsAt
-        ? transition.subscriptionEndsAt.toISOString()
+      subscriptionStatus: result.subscriptionStatus,
+      subscriptionPlan: result.subscriptionPlan,
+      razorpaySubscriptionStatus: "paid",
+      subscriptionEndsAt: result.subscriptionEndsAt
+        ? result.subscriptionEndsAt.toISOString()
         : null,
       paymentId: razorpay_payment_id,
+      orderId: razorpay_order_id,
     });
   } catch (err: any) {
-    console.error("[SUBSCRIPTION_VERIFY_ERROR]", err);
+    console.error("[ORDER_VERIFY_ERROR]", err);
     if (err instanceof RazorpayApiError) {
       return NextResponse.json(
         { error: err.message, code: err.razorpayCode || "RAZORPAY_ERROR" },
@@ -159,7 +164,7 @@ export async function POST(request: NextRequest) {
       );
     }
     return NextResponse.json(
-      { error: "Failed to verify subscription payment." },
+      { error: "Failed to verify payment." },
       { status: 500 }
     );
   }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkSubscriptionStatus, requireApiBusinessAccount } from "@/lib/auth";
 import {
   getAccountSubscriptionOverview,
+  syncLatestAccountOrder,
   syncLatestAccountSubscription,
 } from "@/lib/subscription-service";
 
@@ -16,9 +17,10 @@ export async function GET(request: NextRequest) {
     const shouldSync = request.nextUrl.searchParams.get("sync") === "1";
     if (shouldSync) {
       try {
+        await syncLatestAccountOrder(session.account.id);
         await syncLatestAccountSubscription(session.account.id);
       } catch (syncErr) {
-        console.warn("[SUBSCRIPTION_SYNC_WARN]", (syncErr as Error)?.message || syncErr);
+        console.warn("[PAYMENT_SYNC_WARN]", (syncErr as Error)?.message || syncErr);
       }
     }
 
@@ -56,6 +58,7 @@ export async function GET(request: NextRequest) {
       subscriptionPlan: acc.subscription_plan || null,
       billingFrequency: acc.billing_frequency || acc.subscription_plan || null,
       razorpaySubscriptionId: acc.razorpay_subscription_id || null,
+      razorpayOrderId: acc.razorpay_order_id || null,
       razorpayPlanId: acc.razorpay_plan_id || null,
       razorpaySubscriptionStatus: acc.razorpay_subscription_status || null,
       lastPaymentId: acc.last_payment_id || null,
@@ -74,7 +77,8 @@ export async function GET(request: NextRequest) {
       payments: overview.payments.map((p: any) => ({
         id: p.id,
         razorpayPaymentId: p.razorpay_payment_id,
-        razorpaySubscriptionId: p.razorpay_subscription_id,
+        razorpayOrderId: p.razorpay_order_id || null,
+        razorpaySubscriptionId: p.razorpay_subscription_id || null,
         billingFrequency: p.billing_frequency,
         amountPaise: Number(p.amount_paise),
         currency: p.currency,
