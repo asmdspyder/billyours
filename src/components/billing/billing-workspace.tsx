@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo, useTransition, useEffect, useRef, useCallback } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Search,
@@ -49,6 +50,7 @@ import { AppModal } from "@/components/ui/app-modal";
 import { AppSelect } from "@/components/ui/app-select";
 import { CategoryFilter } from "@/components/ui/category-filter";
 import { SubscriptionExpiredScreen } from "@/components/subscription/subscription-expired-screen";
+import { dispatchOpenWalkthrough } from "@/components/onboarding/app-walkthrough";
 
 interface Item {
   id: string;
@@ -1131,12 +1133,39 @@ export function BillingWorkspace({
       {/* Item Grid (scrollable) */}
       <div className="app-scroll flex-1 p-[1rem] md:p-[1.25rem] bg-[#fbfaf7]">
         {filteredItems.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full text-center py-12">
-            <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center mb-2">
+          <div className="flex flex-col items-center justify-center h-full text-center py-12 px-4">
+            <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center mb-2.5">
               <ShoppingBag className="w-6 h-6 text-slate-300" />
             </div>
-            <p className="text-slate-700 font-bold text-sm">No items found</p>
-            <p className="text-slate-400 text-xs mt-1">Try another search or add a custom item.</p>
+            {initialItems.length === 0 ? (
+              <>
+                <p className="text-slate-800 font-bold text-sm">No items added yet</p>
+                <p className="text-slate-500 text-xs mt-1 max-w-xs leading-relaxed">
+                  Add your products or services once in Items to bill with one tap, or use + Custom item above.
+                </p>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                  <Link
+                    href="/app/items"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition-colors hover:bg-blue-700"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add First Item
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={dispatchOpenWalkthrough}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer"
+                  >
+                    Take App Tour
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-slate-700 font-bold text-sm">No items found</p>
+                <p className="text-slate-400 text-xs mt-1">Try another search or add a custom item.</p>
+              </>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] content-start gap-[0.875rem] md:gap-[1rem] pb-[0.5rem]">

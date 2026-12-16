@@ -14,9 +14,11 @@ import {
   LogOut,
   Store,
   UserCheck,
+  HelpCircle,
 } from "lucide-react";
 import { logoutAction } from "@/actions/auth-actions";
 import { usePendingNavigation } from "./navigation-state";
+import { dispatchOpenWalkthrough } from "@/components/onboarding/app-walkthrough";
 
 interface AppNavbarProps {
   businessName: string;
@@ -24,13 +26,13 @@ interface AppNavbarProps {
 }
 
 const NAV_LINKS = [
-  { href: "/app/billing", label: "New Bill", shortLabel: "New", icon: PlusCircle },
-  { href: "/app/dashboard", label: "Dashboard", shortLabel: "Dashboard", icon: LayoutDashboard },
-  { href: "/app/bills", label: "Bills", shortLabel: "Bills", icon: History },
-  { href: "/app/items", label: "Items", shortLabel: "Items", icon: Package },
-  { href: "/app/customers", label: "Customers", shortLabel: "People", icon: Users },
-  { href: "/app/staff", label: "Staff", shortLabel: "Staff", icon: UserCheck },
-  { href: "/app/settings", label: "Settings", shortLabel: "Settings", icon: Settings },
+  { href: "/app/billing", label: "New Bill", shortLabel: "New", icon: PlusCircle, tourId: "nav-billing" },
+  { href: "/app/dashboard", label: "Dashboard", shortLabel: "Dashboard", icon: LayoutDashboard, tourId: "nav-dashboard" },
+  { href: "/app/bills", label: "Bills", shortLabel: "Bills", icon: History, tourId: "nav-bills" },
+  { href: "/app/items", label: "Items", shortLabel: "Items", icon: Package, tourId: "nav-items" },
+  { href: "/app/customers", label: "Customers", shortLabel: "People", icon: Users, tourId: "nav-customers" },
+  { href: "/app/staff", label: "Staff", shortLabel: "Staff", icon: UserCheck, tourId: "nav-staff" },
+  { href: "/app/settings", label: "Settings", shortLabel: "Settings", icon: Settings, tourId: "nav-settings" },
 ];
 
 export function AppNavbar({ businessName, ownerName }: AppNavbarProps) {
@@ -100,6 +102,7 @@ export function AppNavbar({ businessName, ownerName }: AppNavbarProps) {
               <Link
                 key={link.href}
                 href={link.href}
+                data-tour-id={link.tourId}
                 onMouseEnter={() => prefetchTab(link.href)}
                 onFocus={() => prefetchTab(link.href)}
                 data-active={active ? "true" : undefined}
@@ -120,7 +123,16 @@ export function AppNavbar({ businessName, ownerName }: AppNavbarProps) {
           })}
         </nav>
 
-        <div className="flex shrink-0 items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={dispatchOpenWalkthrough}
+            title="App tour"
+            aria-label="Replay app tour"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-blue-50 hover:text-blue-600 cursor-pointer"
+          >
+            <HelpCircle className="h-4 w-4" aria-hidden="true" />
+          </button>
           <div className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-blue-600 bg-blue-50 text-sm font-bold text-blue-700" title={ownerName}>
             {ownerInitial}
           </div>
@@ -153,8 +165,17 @@ export function AppNavbar({ businessName, ownerName }: AppNavbarProps) {
         <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5">
           <div className="inline-flex w-fit max-w-full shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-[#faf7f0] px-2 py-1.5 text-xs font-semibold text-slate-700 sm:px-2.5">
             <Store className="h-3.5 w-3.5 shrink-0 text-blue-600" aria-hidden="true" />
-            <span className="truncate max-w-[calc(100vw-190px)]" title={businessName}>{businessName}</span>
+            <span className="truncate max-w-[calc(100vw-228px)]" title={businessName}>{businessName}</span>
           </div>
+          <button
+            type="button"
+            onClick={dispatchOpenWalkthrough}
+            title="App tour"
+            aria-label="Replay app tour"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-blue-50 hover:text-blue-600 cursor-pointer"
+          >
+            <HelpCircle className="h-4 w-4" aria-hidden="true" />
+          </button>
           <form action={logoutAction} className="shrink-0">
             <button
               type="submit"
@@ -179,6 +200,7 @@ export function AppNavbar({ businessName, ownerName }: AppNavbarProps) {
               <Link
                 key={link.href}
                 href={link.href}
+                data-tour-id={link.tourId}
                 onTouchStart={() => prefetchTab(link.href)}
                 onFocus={() => prefetchTab(link.href)}
                 aria-current={active ? "page" : undefined}

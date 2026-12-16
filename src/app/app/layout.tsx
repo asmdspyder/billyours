@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { requireBusinessAccount, checkSubscriptionStatus } from "@/lib/auth";
+import { sql } from "@/db";
 import { AppNavbar } from "@/components/nav/app-navbar";
 import { AdminBanner } from "@/components/admin/admin-banner";
 import { TrialBanner } from "@/components/nav/trial-banner";
 import { SubscriptionExpiredScreen } from "@/components/subscription/subscription-expired-screen";
 import { AppTypography } from "@/components/app-typography";
 import { NavigationOverlay } from "@/components/nav/navigation-overlay";
+import { AppWalkthrough } from "@/components/onboarding/app-walkthrough";
 import { Suspense } from "react";
 
 export const metadata: Metadata = {
@@ -55,6 +57,20 @@ export default async function AppLayout({
       ? "Monthly"
       : null;
 
+  const usageRows = await sql`
+    SELECT
+      EXISTS(
+        SELECT 1 FROM items
+        WHERE account_id = ${session.account.id} AND archived_at IS NULL
+      ) AS has_items,
+      EXISTS(
+        SELECT 1 FROM bills
+        WHERE account_id = ${session.account.id}
+      ) AS has_bills;
+  `;
+  const hasAddedItems = Boolean(usageRows[0]?.has_items);
+  const hasCreatedBills = Boolean(usageRows[0]?.has_bills);
+
   return (
     <AppTypography>
       <div className="app-shell h-[100dvh] flex flex-col overflow-hidden">
@@ -77,6 +93,20 @@ export default async function AppLayout({
         <AppNavbar
           businessName={session.account.businessName}
           ownerName={session.user.name}
+        />
+
+        <AppWalkthrough
+          accountId={session.account.id}
+          sessionId={session.session.id}
+          businessName={session.account.businessName}
+          ownerName={session.user.name}
+          subscriptionStatus={subStatus.status}
+          planLabel={planLabel}
+          daysRemaining={subStatus.daysRemaining}
+          hasAddedItems={hasAddedItems}
+          hasCreatedBills={hasCreatedBills}
+          membershipRole={session.membershipRole}
+          isImpersonating={session.isImpersonating}
         />
 
         {/* Main content area — full width on tablet/laptop/desktop, pb-14 on mobile above fixed nav */}
