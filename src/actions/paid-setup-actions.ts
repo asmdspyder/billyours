@@ -2,6 +2,8 @@
 
 import crypto from "crypto";
 import { sql } from "@/db";
+import { sendEmailSafe, SUPPORT_TEAM_EMAIL } from "@/lib/mail";
+import { buildPaidSetupLeadAdminEmail } from "@/lib/email-templates";
 
 export interface PaidSetupRequestInput {
   plan: "Monthly" | "Yearly";
@@ -36,6 +38,22 @@ export async function submitPaidSetupRequestAction(
         ${data.email?.trim() || null}, ${data.city?.trim() || null}, NOW()
       );
     `;
+
+    const leadMail = buildPaidSetupLeadAdminEmail({
+      plan,
+      businessName,
+      contactName,
+      phone,
+      email: data.email?.trim() || null,
+      city: data.city?.trim() || null,
+    });
+    await sendEmailSafe({
+      to: SUPPORT_TEAM_EMAIL,
+      subject: leadMail.subject,
+      html: leadMail.html,
+      text: leadMail.text,
+      replyTo: data.email?.trim() || undefined,
+    });
 
     return { success: true };
   } catch (err: any) {

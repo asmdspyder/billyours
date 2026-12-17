@@ -7,6 +7,12 @@ import { sql } from "@/db";
 import { createSession, clearSession, getCurrentSession } from "@/lib/session";
 import { normalizePhone } from "@/lib/phone-utils";
 import { normalizeAndValidateEmail } from "@/lib/email-validation";
+import { sendEmail, sendEmailSafe } from "@/lib/mail";
+import {
+  buildPasswordChangedEmail,
+  buildPasswordResetOtpEmail,
+  buildWelcomeEmail,
+} from "@/lib/email-templates";
 
 export interface AuthActionResult {
   success: boolean;
@@ -227,6 +233,26 @@ export async function signupAction(
   // Create session and set cookie
   await createSession(userId, accountId);
 
+  // Send branded welcome email (non-blocking if SMTP fails)
+  const planLabel =
+    selectedPlan === "YEARLY"
+      ? "Yearly Plan (₹2,999/yr)"
+      : selectedPlan === "MONTHLY"
+      ? "Monthly Plan (₹299/mo)"
+      : `${trialDays}-Day Free Trial`;
+  const welcomeEmail = buildWelcomeEmail({
+    ownerName,
+    businessName,
+    loginEmail: email,
+    planLabel,
+  });
+  await sendEmailSafe({
+    to: email,
+    subject: welcomeEmail.subject,
+    html: welcomeEmail.html,
+    text: welcomeEmail.text,
+  });
+
   if (selectedPlan === "MONTHLY" || selectedPlan === "YEARLY") {
     redirect(`/app/settings?checkout=${selectedPlan}#subscription`);
   }
@@ -270,4 +296,208 @@ export async function adminLoginAction(
 export async function logoutAction(): Promise<void> {
   await clearSession();
   redirect("/login");
+}
+
+function hashPasswordResetOtp(userId: string, otp: string): string {
+  return crypto
+    .createHash("sha256")
+    .update(`${userId}:${otp.trim()}`)
+    .digest("hex");
+}
+
+export async function requestPasswordResetAction(
+  prevState: any,
+  formData: FormData
+): Promise<{ success: boolean; error?: string; email?: string }> {
+  const rawEmail = (formData.get("email") as string) || "";
+  const emailCheck = normalizeAndValidateEmail(rawEmail);
+  if (!emailCheck.valid) {
+    return { success: false, error: emailCheck.error || "Please enter a valid email address." };
+  }
+  const email = emailCheck.email;
+
+  const userRows = await sql`
+    SELECT id, name, email
+    FROM users
+    WHERE LOWER(email) = ${email}
+    LIMIT 1;
+  `;
+
+  if (userRows.length === 0) {
+    // Do not leak whether an email is registered
+    return { success: true, email };
+  }
+
+  const user = userRows[0];
+
+  // Rate-limit reset requests per user: max 3 per 15 minutes
+  const recentRows = await sql`
+    SELECT COUNT(*)::int AS count
+    FROM password_resets
+    WHERE user_id = ${user.id}
+      AND created_at > NOW() - INTERVAL '15 minutes';
+  `;
+  if ((Number(recentRows[0]?.count) || 0) >= 3) {
+    return {
+      success: false,
+      error: "Too many reset attempts. Please wait 15 minutes or check your inbox/spam folder.",
+    };
+  }
+
+  const otp = crypto.randomInt(100000, 999999).toString();
+  const tokenHash = hashPasswordResetOtp(String(user.id), otp);
+  const resetId = "rst_" + crypto.randomBytes(8).toString("hex");
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+  // Invalidate any prior unused reset codes for this user
+  await sql`
+    UPDATE password_resets
+    SET used_at = NOW()
+    WHERE user_id = ${user.id}
+      AND used_at IS NULL;
+  `;
+
+  await sql`
+    INSERT INTO password_resets (id, user_id, token_hash, attempts, expires_at, created_at)
+    VALUES (${resetId}, ${user.id}, ${tokenHash}, 0, ${expiresAt.toISOString()}, NOW());
+  `;
+
+  const resetEmail = buildPasswordResetOtpEmail({
+    name: String(user.name),
+    email: String(user.email),
+    otp,
+  });
+
+  const mailResult = await sendEmail({
+    to: String(user.email),
+    subject: resetEmail.subject,
+    html: resetEmail.html,
+    text: resetEmail.text,
+  });
+
+  if (!mailResult.sent) {
+    return {
+      success: false,
+      error:
+        "Unable to send reset email right now. Please try again in a moment or contact team@billyours.in.",
+    };
+  }
+
+  return { success: true, email };
+}
+
+export async function resetPasswordWithOtpAction(
+  prevState: any,
+  formData: FormData
+): Promise<{ success: boolean; error?: string }> {
+  const rawEmail = (formData.get("email") as string) || "";
+  const otp = ((formData.get("code") as string) || "").replace(/\s+/g, "");
+  const newPassword = (formData.get("newPassword") as string) || "";
+  const confirmPassword = (formData.get("confirmPassword") as string) || "";
+
+  const emailCheck = normalizeAndValidateEmail(rawEmail);
+  if (!emailCheck.valid) {
+    return { success: false, error: emailCheck.error || "Please enter your valid login email." };
+  }
+  const email = emailCheck.email;
+
+  if (!/^\d{6}$/.test(otp)) {
+    return { success: false, error: "Please enter the 6-digit verification code sent to your email." };
+  }
+
+  if (newPassword.length < 6) {
+    return { success: false, error: "New password must be at least 6 characters." };
+  }
+
+  if (newPassword !== confirmPassword) {
+    return { success: false, error: "Passwords do not match." };
+  }
+
+  const userRows = await sql`
+    SELECT id, name, email
+    FROM users
+    WHERE LOWER(email) = ${email}
+    LIMIT 1;
+  `;
+
+  if (userRows.length === 0) {
+    return { success: false, error: "Invalid or expired reset code." };
+  }
+
+  const user = userRows[0];
+  const resetRows = await sql`
+    SELECT id, token_hash, attempts
+    FROM password_resets
+    WHERE user_id = ${user.id}
+      AND used_at IS NULL
+      AND expires_at > NOW()
+      AND attempts < 5
+    ORDER BY created_at DESC
+    LIMIT 1;
+  `;
+
+  if (resetRows.length === 0) {
+    return {
+      success: false,
+      error: "Reset code has expired or was already used. Please request a new code.",
+    };
+  }
+
+  const resetRow = resetRows[0];
+  const candidateHash = hashPasswordResetOtp(String(user.id), otp);
+  const expectedBuf = Buffer.from(String(resetRow.token_hash), "hex");
+  const candidateBuf = Buffer.from(candidateHash, "hex");
+  const isMatch =
+    expectedBuf.length === candidateBuf.length &&
+    crypto.timingSafeEqual(expectedBuf, candidateBuf);
+
+  if (!isMatch) {
+    const nextAttempts = Number(resetRow.attempts || 0) + 1;
+    await sql`
+      UPDATE password_resets
+      SET
+        attempts = ${nextAttempts},
+        used_at = CASE WHEN ${nextAttempts} >= 5 THEN NOW() ELSE NULL END
+      WHERE id = ${resetRow.id};
+    `;
+    return {
+      success: false,
+      error:
+        nextAttempts >= 5
+          ? "Too many incorrect attempts. Please request a new reset code."
+          : "Incorrect 6-digit code. Please check your email and try again.",
+    };
+  }
+
+  const passwordHash = await bcrypt.hash(newPassword, 10);
+  await sql`
+    UPDATE users
+    SET password_hash = ${passwordHash}, updated_at = NOW()
+    WHERE id = ${user.id};
+  `;
+
+  await sql`
+    UPDATE password_resets
+    SET used_at = NOW()
+    WHERE id = ${resetRow.id};
+  `;
+
+  // Revoke existing sessions after password reset for security
+  await sql`
+    DELETE FROM sessions
+    WHERE user_id = ${user.id};
+  `;
+
+  const alertEmail = buildPasswordChangedEmail({
+    name: String(user.name),
+    email: String(user.email),
+  });
+  await sendEmailSafe({
+    to: String(user.email),
+    subject: alertEmail.subject,
+    html: alertEmail.html,
+    text: alertEmail.text,
+  });
+
+  return { success: true };
 }

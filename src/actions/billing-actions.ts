@@ -7,6 +7,10 @@ import { calculateBillTotals } from "@/lib/billing-calculations";
 import { allocateNextBillNumber } from "@/lib/bill-sequence";
 import { normalizePhone } from "@/lib/phone-utils";
 import { createSharedBillLink, generateSecureToken, hashToken } from "@/lib/share-link";
+import { normalizeAndValidateEmail } from "@/lib/email-validation";
+import { getBillShareUrl } from "@/lib/base-url";
+import { sendEmail } from "@/lib/mail";
+import { buildBillReceiptEmail } from "@/lib/email-templates";
 import { revalidatePath } from "next/cache";
 
 export interface CompleteBillInput {
@@ -676,5 +680,134 @@ export async function prepareBillWhatsAppShareAction(
     rethrowIfNextControlFlow(err);
     console.error("Prepare bill WhatsApp share error:", err);
     return { success: false, error: err.message || "Failed to prepare bill sharing." };
+  }
+}
+
+export async function emailBillReceiptAction(input: {
+  billId: string;
+  recipientEmail: string;
+  shareToken?: string;
+}): Promise<{ success: boolean; error?: string }> {
+  try {
+    const session = await requireActiveSubscription();
+    const accountId = session.account.id;
+
+    const emailCheck = normalizeAndValidateEmail(input.recipientEmail);
+    if (!emailCheck.valid) {
+      return { success: false, error: emailCheck.error || "Please enter a valid customer email." };
+    }
+    const recipientEmail = emailCheck.email;
+
+    const billRows = await sql`
+      SELECT
+        b.id,
+        b.bill_number,
+        b.customer_id,
+        b.customer_name_snapshot,
+        c.name AS linked_customer_name,
+        b.subtotal,
+        b.discount_amount,
+        b.tax_enabled,
+        b.tax_label,
+        b.tax_amount,
+        b.grand_total,
+        b.payment_status,
+        b.payment_method,
+        b.completed_at,
+        ba.business_name,
+        ba.business_phone,
+        ba.business_email,
+        ba.address AS business_address,
+        ba.gstin AS business_gstin
+      FROM bills b
+      JOIN business_accounts ba ON ba.id = b.account_id
+      LEFT JOIN customers c ON c.id = b.customer_id AND c.account_id = b.account_id
+      WHERE b.id = ${input.billId}
+        AND b.account_id = ${accountId}
+      LIMIT 1;
+    `;
+
+    if (billRows.length === 0) {
+      return { success: false, error: "Bill not found." };
+    }
+
+    const bill = billRows[0];
+    const itemRows = await sql`
+      SELECT
+        item_name_snapshot,
+        unit_price,
+        quantity,
+        COALESCE(line_total, line_subtotal) AS line_total
+      FROM bill_items
+      WHERE bill_id = ${input.billId}
+        AND account_id = ${accountId}
+      ORDER BY created_at ASC;
+    `;
+
+    let token = input.shareToken?.trim() || "";
+    if (!token) {
+      const link = await createSharedBillLink(input.billId);
+      token = link.token;
+    }
+
+    const shareUrl = getBillShareUrl(token, String(bill.bill_number));
+    const customerName =
+      bill.customer_name_snapshot &&
+      !["Customer", "Walk-in Customer"].includes(String(bill.customer_name_snapshot))
+        ? String(bill.customer_name_snapshot)
+        : String(bill.linked_customer_name || bill.customer_name_snapshot || "Valued Customer");
+
+    const completedAt = new Date(bill.completed_at).toLocaleString("en-IN", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "Asia/Kolkata",
+    });
+
+    const mailContent = buildBillReceiptEmail({
+      businessName: String(bill.business_name || session.account.businessName),
+      businessPhone: bill.business_phone ? String(bill.business_phone) : null,
+      businessAddress: bill.business_address ? String(bill.business_address) : null,
+      businessGstin: bill.business_gstin ? String(bill.business_gstin) : null,
+      billNumber: String(bill.bill_number),
+      completedAt,
+      customerName,
+      paymentMethod: String(bill.payment_method || "CASH"),
+      paymentStatus: String(bill.payment_status || "PAID"),
+      subtotal: Number(bill.subtotal).toFixed(2),
+      discountAmount: Number(bill.discount_amount || 0).toFixed(2),
+      taxEnabled: Boolean(bill.tax_enabled),
+      taxLabel: String(bill.tax_label || "GST"),
+      taxAmount: Number(bill.tax_amount || 0).toFixed(2),
+      grandTotal: Number(bill.grand_total).toFixed(2),
+      shareUrl,
+      items: (itemRows as any[]).map((it) => ({
+        name: String(it.item_name_snapshot),
+        quantity: Number(it.quantity),
+        unitPrice: Number(it.unit_price).toFixed(2),
+        lineTotal: Number(it.line_total).toFixed(2),
+      })),
+    });
+
+    const mailResult = await sendEmail({
+      to: recipientEmail,
+      subject: mailContent.subject,
+      html: mailContent.html,
+      text: mailContent.text,
+      fromName: `${String(bill.business_name || session.account.businessName)} via BillYours`,
+      replyTo: bill.business_email ? String(bill.business_email) : undefined,
+    });
+
+    if (!mailResult.sent) {
+      return {
+        success: false,
+        error: mailResult.error || "Failed to send email receipt. Please try again.",
+      };
+    }
+
+    return { success: true };
+  } catch (err: any) {
+    rethrowIfNextControlFlow(err);
+    console.error("Email bill receipt error:", err);
+    return { success: false, error: err.message || "Failed to email receipt." };
   }
 }

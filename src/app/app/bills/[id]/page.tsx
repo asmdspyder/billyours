@@ -44,6 +44,7 @@ export default async function BillDetailPage(props: BillPageProps) {
       b.customer_phone_snapshot,
       c.name as linked_customer_name,
       c.phone as linked_customer_phone,
+      c.email as linked_customer_email,
       b.staff_id,
       b.staff_name_snapshot,
       b.subtotal,
@@ -165,6 +166,7 @@ export default async function BillDetailPage(props: BillPageProps) {
             ? bill.customer_name_snapshot
             : bill.linked_customer_name || bill.customer_name_snapshot || "Walk-in Customer",
         customerPhone: bill.customer_phone_snapshot || bill.linked_customer_phone,
+        customerEmail: bill.linked_customer_email || null,
         customerGstin: bill.customer_gstin || null,
         customerState: bill.customer_state || null,
         placeOfSupplyState: bill.place_of_supply_state || bill.customer_state || bill.business_state || session.account.state || "Delhi",

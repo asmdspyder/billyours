@@ -20,12 +20,16 @@ import {
   Building2,
   Table as TableIcon,
   Globe,
+  Mail,
+  CheckCircle2,
+  AlertCircle,
 } from "lucide-react";
 import { getBillShareUrl } from "@/lib/base-url";
-import { cancelBillAction } from "@/actions/billing-actions";
+import { cancelBillAction, emailBillReceiptAction } from "@/actions/billing-actions";
 import { WhatsAppBillShare } from "@/components/bills/whatsapp-bill-share";
 import { AppFeedbackDialog } from "@/components/ui/app-feedback-dialog";
 import { AppLoader } from "@/components/ui/app-loader";
+import { AppModal } from "@/components/ui/app-modal";
 
 export function InstagramLogo({ className = "w-3.5 h-3.5" }: { className?: string }) {
   return (
@@ -85,6 +89,7 @@ interface BillData {
   billNumber: string;
   customerName: string;
   customerPhone?: string | null;
+  customerEmail?: string | null;
   customerGstin?: string | null;
   customerState?: string | null;
   placeOfSupplyState?: string | null;
@@ -162,6 +167,48 @@ export function BillDetailView({
   const [cancelReason, setCancelReason] = useState("");
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  // Email receipt modal state
+  const [showEmailModal, setShowEmailModal] = useState(false);
+  const [recipientEmail, setRecipientEmail] = useState(bill.customerEmail || "");
+  const [emailStatus, setEmailStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [isEmailSending, startEmailTransition] = useTransition();
+
+  const handleOpenEmailModal = () => {
+    setEmailStatus(null);
+    if (!recipientEmail && bill.customerEmail) {
+      setRecipientEmail(bill.customerEmail);
+    }
+    setShowEmailModal(true);
+  };
+
+  const handleSendEmailReceipt = (e: React.FormEvent) => {
+    e.preventDefault();
+    setEmailStatus(null);
+    if (!recipientEmail.trim()) {
+      setEmailStatus({ ok: false, text: "Please enter a customer email address." });
+      return;
+    }
+
+    startEmailTransition(async () => {
+      const res = await emailBillReceiptAction({
+        billId: bill.id,
+        recipientEmail: recipientEmail.trim(),
+        shareToken,
+      });
+      if (res.success) {
+        setEmailStatus({
+          ok: true,
+          text: `Receipt sent to ${recipientEmail.trim()}!`,
+        });
+      } else {
+        setEmailStatus({
+          ok: false,
+          text: res.error || "Could not send email receipt.",
+        });
+      }
+    });
+  };
 
   // Auto trigger print if query param was present
   useEffect(() => {
@@ -326,6 +373,16 @@ export function BillDetailView({
               grandTotal={bill.grandTotal}
               googleReviewLink={business.googleReviewLink}
             />
+
+            {/* Email Receipt */}
+            <button
+              type="button"
+              onClick={handleOpenEmailModal}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-100 cursor-pointer lg:w-auto lg:py-1.5"
+            >
+              <Mail className="w-3.5 h-3.5" />
+              <span className="whitespace-nowrap">Email Receipt</span>
+            </button>
 
             {/* Copy Public Link */}
             <button
@@ -898,6 +955,74 @@ export function BillDetailView({
           </div>
         </div>
       )}
+      {showEmailModal && (
+        <AppModal
+          title={`Email Receipt #${bill.billNumber}`}
+          subtitle="Send an itemized digital receipt to your customer"
+          onClose={() => setShowEmailModal(false)}
+          size="sm"
+        >
+          <form onSubmit={handleSendEmailReceipt} className="space-y-4">
+            {emailStatus && (
+              <div
+                className={`flex items-center gap-2 rounded-xl border p-3 text-xs font-semibold ${
+                  emailStatus.ok
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                    : "border-red-200 bg-red-50 text-red-700"
+                }`}
+              >
+                {emailStatus.ok ? (
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                ) : (
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                )}
+                <span>{emailStatus.text}</span>
+              </div>
+            )}
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Customer Email Address *
+              </label>
+              <input
+                type="email"
+                required
+                value={recipientEmail}
+                onChange={(e) => setRecipientEmail(e.target.value)}
+                placeholder="customer@example.com"
+                className="w-full px-3 py-2.5 text-sm"
+              />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Sends a branded summary of bill #{bill.billNumber} (₹{bill.grandTotal}) with a
+                link to view the full digital receipt.
+              </p>
+            </div>
+
+            <div className="flex gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowEmailModal(false)}
+                className="flex-1 rounded-xl bg-slate-100 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="submit"
+                disabled={isEmailSending}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
+              >
+                {isEmailSending ? (
+                  <AppLoader size="xs" tone="current" decorative />
+                ) : (
+                  <Mail className="h-3.5 w-3.5" />
+                )}
+                <span>{isEmailSending ? "Sending..." : "Send Email"}</span>
+              </button>
+            </div>
+          </form>
+        </AppModal>
+      )}
+
       <AppFeedbackDialog
         message={feedbackMessage}
         title="Share link"

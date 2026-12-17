@@ -9,6 +9,12 @@ import {
   requireBusinessAccount,
 } from "@/lib/auth";
 import { normalizeAndValidateEmail } from "@/lib/email-validation";
+import { sendEmailSafe, SUPPORT_TEAM_EMAIL } from "@/lib/mail";
+import {
+  buildPasswordChangedEmail,
+  buildSupportTicketAdminEmail,
+  buildSupportTicketUserEmail,
+} from "@/lib/email-templates";
 import { revalidatePath } from "next/cache";
 
 export async function updateBusinessDetailsAction(
@@ -166,6 +172,17 @@ export async function changePasswordAction(
       WHERE id = ${session.user.id};
     `;
 
+    const alertMail = buildPasswordChangedEmail({
+      name: session.user.name,
+      email: session.user.email,
+    });
+    await sendEmailSafe({
+      to: session.user.email,
+      subject: alertMail.subject,
+      html: alertMail.html,
+      text: alertMail.text,
+    });
+
     return { success: true };
   } catch (err: any) {
     rethrowIfNextControlFlow(err);
@@ -322,6 +339,42 @@ export async function createSupportTicketAction(
     `;
 
     const row = inserted[0];
+
+    const userMail = buildSupportTicketUserEmail({
+      name: session.user.name,
+      businessName: session.account.businessName,
+      ticketCode: String(row.ticket_code),
+      type,
+      subject,
+      message,
+    });
+    const adminMail = buildSupportTicketAdminEmail({
+      ticketCode: String(row.ticket_code),
+      type,
+      businessName: session.account.businessName,
+      userName: session.user.name,
+      userEmail: session.user.email,
+      businessPhone: session.account.businessPhone,
+      subject,
+      message,
+    });
+
+    await Promise.all([
+      sendEmailSafe({
+        to: session.user.email,
+        subject: userMail.subject,
+        html: userMail.html,
+        text: userMail.text,
+      }),
+      sendEmailSafe({
+        to: SUPPORT_TEAM_EMAIL,
+        subject: adminMail.subject,
+        html: adminMail.html,
+        text: adminMail.text,
+        replyTo: session.user.email,
+      }),
+    ]);
+
     revalidatePath("/app/settings");
     revalidatePath("/admin");
     revalidatePath("/admin/tickets");

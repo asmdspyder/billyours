@@ -18,6 +18,8 @@ import {
   fetchRazorpayOrderPayments,
   fetchRazorpaySubscription,
 } from "./razorpay";
+import { sendEmailSafe } from "./mail";
+import { buildSubscriptionReceiptEmail } from "./email-templates";
 
 export async function recordInitiatedSubscription(params: {
   accountId: string;
@@ -787,6 +789,44 @@ export async function activateDirectOrderPaymentIdempotent(params: {
       updated_at = NOW()
     WHERE id = ${accountId};
   `;
+
+  // Send one-time payment confirmation email to account owner
+  try {
+    const ownerRows = await sql`
+      SELECT
+        ba.business_name,
+        ba.owner_name,
+        COALESCE(u.email, ba.business_email) AS recipient_email
+      FROM business_accounts ba
+      LEFT JOIN account_memberships m ON m.account_id = ba.id AND m.role = 'OWNER'
+      LEFT JOIN users u ON u.id = m.user_id
+      WHERE ba.id = ${accountId}
+      ORDER BY m.created_at ASC
+      LIMIT 1;
+    `;
+    const recipientEmail = ownerRows[0]?.recipient_email as string | null;
+    if (recipientEmail) {
+      const receiptMail = buildSubscriptionReceiptEmail({
+        ownerName: String(ownerRows[0].owner_name || "Owner"),
+        businessName: String(ownerRows[0].business_name || "Your Business"),
+        planName: frequency === "YEARLY" ? "Yearly Plan (365 Days)" : "Monthly Plan (30 Days)",
+        amountInr: `₹${(def.amountPaise / 100).toLocaleString("en-IN")}`,
+        paymentMethod: rzpPayment.method || null,
+        validUntilLabel: activation.subscriptionEndsAt.toLocaleDateString("en-IN", {
+          dateStyle: "long",
+          timeZone: "Asia/Kolkata",
+        }),
+      });
+      await sendEmailSafe({
+        to: recipientEmail,
+        subject: receiptMail.subject,
+        html: receiptMail.html,
+        text: receiptMail.text,
+      });
+    }
+  } catch (mailErr) {
+    console.error("[SUBSCRIPTION_RECEIPT_EMAIL_ERROR]", mailErr);
+  }
 
   return {
     alreadyProcessed: false,

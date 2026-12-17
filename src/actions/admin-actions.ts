@@ -9,6 +9,8 @@ import { redirect } from "next/navigation";
 import { cancelRazorpaySubscription, fetchRazorpaySubscription } from "@/lib/razorpay";
 import { isValidBillingFrequency } from "@/lib/razorpay-core";
 import { resolveBillingFrequencyForPlanId, syncSubscriptionFromRazorpay } from "@/lib/subscription-service";
+import { sendEmailSafe } from "@/lib/mail";
+import { buildSupportTicketReplyEmail, buildWelcomeEmail } from "@/lib/email-templates";
 
 export async function adminCreateAccountAction(
   formData: FormData
@@ -83,6 +85,19 @@ export async function adminCreateAccountAction(
       businessName,
       ownerEmail: email,
       trialDays,
+    });
+
+    const welcomeMail = buildWelcomeEmail({
+      ownerName,
+      businessName,
+      loginEmail: email,
+      planLabel: `${trialDays}-Day Free Trial`,
+    });
+    await sendEmailSafe({
+      to: email,
+      subject: welcomeMail.subject,
+      html: welcomeMail.html,
+      text: welcomeMail.text,
     });
 
     revalidatePath("/admin");
@@ -386,7 +401,7 @@ export async function updateSupportTicketAction(
         resolved_at = CASE WHEN ${status} = 'RESOLVED' THEN NOW() ELSE NULL END,
         updated_at = NOW()
       WHERE id = ${ticketId}
-      RETURNING id, account_id, ticket_code;
+      RETURNING id, account_id, user_id, ticket_code, subject;
     `;
 
     if (updated.length === 0) {
@@ -398,6 +413,35 @@ export async function updateSupportTicketAction(
       ticketCode: updated[0].ticket_code,
       status,
     });
+
+    // Notify the business user about the ticket status/reply
+    const recipientRows = await sql`
+      SELECT
+        ba.business_name,
+        COALESCE(u.name, ba.owner_name) AS recipient_name,
+        COALESCE(u.email, ba.business_email) AS recipient_email
+      FROM business_accounts ba
+      LEFT JOIN users u ON u.id = ${updated[0].user_id}
+      WHERE ba.id = ${updated[0].account_id}
+      LIMIT 1;
+    `;
+    const recipientEmail = recipientRows[0]?.recipient_email as string | null;
+    if (recipientEmail) {
+      const replyMail = buildSupportTicketReplyEmail({
+        name: String(recipientRows[0].recipient_name || "Business Owner"),
+        businessName: String(recipientRows[0].business_name || "Your Business"),
+        ticketCode: String(updated[0].ticket_code),
+        subject: String(updated[0].subject),
+        status,
+        adminNotes: cleanNotes,
+      });
+      await sendEmailSafe({
+        to: recipientEmail,
+        subject: replyMail.subject,
+        html: replyMail.html,
+        text: replyMail.text,
+      });
+    }
 
     revalidatePath("/admin");
     revalidatePath("/admin/tickets");
