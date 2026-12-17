@@ -190,7 +190,7 @@ export function SignupForm({ initialPlan = "TRIAL" }: SignupFormProps) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-1.5">
             <label htmlFor="signup-email" className="block text-sm font-semibold text-slate-700">
-              Business Email *
+              Login Email *
             </label>
             <input
               id="signup-email"
@@ -209,8 +209,12 @@ export function SignupForm({ initialPlan = "TRIAL" }: SignupFormProps) {
                   : "border-slate-200 focus:ring-blue-500"
               }`}
             />
-            {showEmailError && (
+            {showEmailError ? (
               <p className="text-xs text-red-600 font-medium">{emailCheck.error}</p>
+            ) : (
+              <p className="text-[11px] text-slate-500">
+                Used to sign in to your account (also printed on bills unless changed later).
+              </p>
             )}
           </div>
 

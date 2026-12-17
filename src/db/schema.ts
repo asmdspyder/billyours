@@ -627,6 +627,33 @@ export const subscriptionOrders = pgTable(
   ]
 );
 
+// 21. Support Tickets (Customer issues & suggestions raised from Account page)
+export const supportTickets = pgTable(
+  "support_tickets",
+  {
+    id: varchar("id", { length: 64 }).primaryKey(),
+    ticketCode: varchar("ticket_code", { length: 32 }).notNull().unique(),
+    accountId: varchar("account_id", { length: 64 })
+      .notNull()
+      .references(() => businessAccounts.id, { onDelete: "cascade" }),
+    userId: varchar("user_id", { length: 64 }).references(() => users.id, {
+      onDelete: "set null",
+    }),
+    type: varchar("type", { length: 20 }).notNull().default("ISSUE"), // 'ISSUE' | 'SUGGESTION'
+    subject: varchar("subject", { length: 255 }).notNull(),
+    message: text("message").notNull(),
+    status: varchar("status", { length: 30 }).notNull().default("OPEN"), // 'OPEN' | 'IN_PROGRESS' | 'RESOLVED'
+    adminNotes: text("admin_notes"),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_support_tickets_account_created").on(table.accountId, table.createdAt),
+    index("idx_support_tickets_status_created").on(table.status, table.createdAt),
+  ]
+);
+
 // Drizzle relations
 export const usersRelations = relations(users, ({ many }) => ({
   memberships: many(accountMemberships),

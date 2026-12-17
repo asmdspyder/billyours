@@ -298,31 +298,23 @@ export function SubscriptionManagementCard({
           <span className="text-[11px] font-semibold text-slate-400 uppercase">Payment Status</span>
           <p className="font-bold text-sm text-slate-900 mt-0.5 capitalize">
             {subState.lastPaymentId
-              ? "Paid (Direct)"
+              ? "Paid"
               : isTrial
               ? "Trial (No Charge)"
               : isPaidActive
               ? "Active"
               : "Payment Due"}
           </p>
-          {subState.lastPaymentId && (
-            <p className="text-[11px] text-slate-500 font-mono truncate mt-0.5" title={subState.lastPaymentId}>
-              Last: {subState.lastPaymentId}
+          {subState.lastPaymentAt && (
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Paid on {formatDateDisplay(subState.lastPaymentAt)}
             </p>
           )}
         </div>
 
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
-          <span className="text-[11px] font-semibold text-slate-400 uppercase">Account Owner</span>
+          <span className="text-[11px] font-semibold text-slate-400 uppercase">Login Email (Owner)</span>
           <p className="font-bold text-sm text-slate-900 mt-0.5 truncate">{ownerEmail}</p>
-          {(subState.razorpayOrderId || subState.razorpaySubscriptionId) && (
-            <p
-              className="text-[11px] text-slate-500 font-mono truncate mt-0.5"
-              title={subState.razorpayOrderId || subState.razorpaySubscriptionId || undefined}
-            >
-              Ref: {subState.razorpayOrderId || subState.razorpaySubscriptionId}
-            </p>
-          )}
         </div>
       </div>
 
@@ -455,7 +447,6 @@ export function SubscriptionManagementCard({
                   <th className="px-3 py-2">Amount</th>
                   <th className="px-3 py-2">Method</th>
                   <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2">Payment ID</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -483,9 +474,6 @@ export function SubscriptionManagementCard({
                       >
                         {p.status}
                       </span>
-                    </td>
-                    <td className="px-3 py-2 font-mono text-[11px] text-slate-500">
-                      {p.razorpayPaymentId}
                     </td>
                   </tr>
                 ))}

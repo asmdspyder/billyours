@@ -50,6 +50,14 @@ export async function loginAction(
 
   const activeAccountId = memberships.length > 0 ? memberships[0].account_id : null;
 
+  if (user.role !== "ADMIN" && !activeAccountId) {
+    return {
+      success: false,
+      error:
+        "No business account is linked to this email. Note: Email Printed on Bills is separate from your Sign-In Login Email.",
+    };
+  }
+
   // If this exact browser already holds the active session for this user (e.g., stale /login tab),
   // reuse it and redirect straight into the app without creating a duplicate session.
   const currentSession = await getCurrentSession();

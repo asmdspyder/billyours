@@ -24,7 +24,10 @@ export default async function LoginPage({
     if (session.user.role === "ADMIN" && !session.account) {
       redirect("/admin");
     }
-    redirect("/app/billing");
+    if (session.account) {
+      redirect("/app/billing");
+    }
+    redirect("/signup");
   }
 
   const resolvedParams = searchParams ? await searchParams : undefined;

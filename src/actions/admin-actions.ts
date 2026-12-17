@@ -359,3 +359,52 @@ export async function stopImpersonationAction(): Promise<void> {
   revalidatePath("/", "layout");
   redirect(targetAccountId ? `/admin/accounts/${targetAccountId}` : "/admin/accounts");
 }
+
+export async function updateSupportTicketAction(
+  ticketId: string,
+  status: "OPEN" | "IN_PROGRESS" | "RESOLVED",
+  adminNotes?: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const adminSession = await requirePlatformAdmin();
+    if (!ticketId) {
+      return { success: false, error: "Ticket ID is required." };
+    }
+
+    const validStatuses = new Set(["OPEN", "IN_PROGRESS", "RESOLVED"]);
+    if (!validStatuses.has(status)) {
+      return { success: false, error: "Invalid ticket status." };
+    }
+
+    const cleanNotes = adminNotes?.trim() ? adminNotes.trim().slice(0, 2000) : null;
+
+    const updated = await sql`
+      UPDATE support_tickets
+      SET
+        status = ${status},
+        admin_notes = ${cleanNotes},
+        resolved_at = CASE WHEN ${status} = 'RESOLVED' THEN NOW() ELSE NULL END,
+        updated_at = NOW()
+      WHERE id = ${ticketId}
+      RETURNING id, account_id, ticket_code;
+    `;
+
+    if (updated.length === 0) {
+      return { success: false, error: "Ticket not found." };
+    }
+
+    await recordAdminAuditLog(adminSession.user.id, updated[0].account_id, "SUPPORT_TICKET_UPDATED", {
+      ticketId,
+      ticketCode: updated[0].ticket_code,
+      status,
+    });
+
+    revalidatePath("/admin");
+    revalidatePath("/admin/tickets");
+    revalidatePath("/app/settings");
+    return { success: true };
+  } catch (err: any) {
+    rethrowIfNextControlFlow(err);
+    return { success: false, error: err.message || "Failed to update ticket." };
+  }
+}

@@ -18,39 +18,63 @@ import { startImpersonationAction } from "@/actions/admin-actions";
 export default async function AdminOverviewPage() {
   await requirePlatformAdmin();
 
-  // Platform-wide aggregations
-  const statsResult = await sql`
-    SELECT
-      COUNT(id)::int as total_accounts,
-      COUNT(CASE WHEN status = 'ACTIVE' THEN 1 END)::int as active_accounts,
-      COUNT(CASE WHEN subscription_status = 'TRIAL' AND status = 'ACTIVE' AND trial_ends_at > NOW() THEN 1 END)::int as trial_accounts,
-      COUNT(CASE WHEN (subscription_status = 'TRIAL' AND trial_ends_at <= NOW()) OR subscription_status = 'EXPIRED' THEN 1 END)::int as expired_accounts,
-      COUNT(CASE WHEN status = 'SUSPENDED' THEN 1 END)::int as suspended_accounts,
-      COUNT(CASE WHEN status = 'ARCHIVED' THEN 1 END)::int as archived_accounts
-    FROM business_accounts;
-  `;
+  // Platform-wide aggregations + latest support tickets
+  const [statsResult, ticketStatsResult, recentTickets, recentAccounts] = await Promise.all([
+    sql`
+      SELECT
+        COUNT(id)::int as total_accounts,
+        COUNT(CASE WHEN status = 'ACTIVE' THEN 1 END)::int as active_accounts,
+        COUNT(CASE WHEN subscription_status = 'TRIAL' AND status = 'ACTIVE' AND trial_ends_at > NOW() THEN 1 END)::int as trial_accounts,
+        COUNT(CASE WHEN (subscription_status = 'TRIAL' AND trial_ends_at <= NOW()) OR subscription_status = 'EXPIRED' THEN 1 END)::int as expired_accounts,
+        COUNT(CASE WHEN status = 'SUSPENDED' THEN 1 END)::int as suspended_accounts,
+        COUNT(CASE WHEN status = 'ARCHIVED' THEN 1 END)::int as archived_accounts
+      FROM business_accounts;
+    `,
+    sql`
+      SELECT COUNT(*)::int AS open_tickets
+      FROM support_tickets
+      WHERE status <> 'RESOLVED';
+    `,
+    sql`
+      SELECT
+        t.id,
+        t.ticket_code,
+        t.account_id,
+        ba.business_name,
+        t.type,
+        t.subject,
+        t.message,
+        t.status,
+        t.created_at
+      FROM support_tickets t
+      JOIN business_accounts ba ON ba.id = t.account_id
+      ORDER BY
+        CASE t.status WHEN 'OPEN' THEN 0 WHEN 'IN_PROGRESS' THEN 1 ELSE 2 END ASC,
+        t.created_at DESC
+      LIMIT 5;
+    `,
+    sql`
+      SELECT
+        id,
+        business_name,
+        owner_name,
+        business_email,
+        business_type,
+        status,
+        subscription_status,
+        subscription_plan,
+        razorpay_subscription_status,
+        trial_ends_at,
+        subscription_ends_at,
+        created_at
+      FROM business_accounts
+      ORDER BY created_at DESC
+      LIMIT 6;
+    `,
+  ]);
 
   const stats = statsResult[0] || {};
-
-  // Recent 6 registered accounts
-  const recentAccounts = await sql`
-    SELECT
-      id,
-      business_name,
-      owner_name,
-      business_email,
-      business_type,
-      status,
-      subscription_status,
-      subscription_plan,
-      razorpay_subscription_status,
-      trial_ends_at,
-      subscription_ends_at,
-      created_at
-    FROM business_accounts
-    ORDER BY created_at DESC
-    LIMIT 6;
-  `;
+  const openTicketsCount = Number(ticketStatsResult[0]?.open_tickets) || 0;
 
   return (
     <div className="space-y-6">
@@ -110,6 +134,87 @@ export default async function AdminOverviewPage() {
           <span className="text-[11px] font-semibold text-slate-400 uppercase">Archived</span>
           <p className="text-2xl font-black text-slate-500">{stats.archived_accounts || 0}</p>
         </div>
+      </div>
+
+      {/* Latest Issues & Suggestions */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="font-bold text-sm text-slate-900">Recent Issues &amp; Suggestions</h2>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                openTicketsCount > 0
+                  ? "bg-rose-50 text-rose-700"
+                  : "bg-slate-100 text-slate-600"
+              }`}
+            >
+              {openTicketsCount} open
+            </span>
+          </div>
+          <Link
+            href="/admin/tickets"
+            className="text-xs font-semibold text-blue-600 hover:underline flex items-center gap-1 cursor-pointer"
+          >
+            <span>Manage All Tickets</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        {recentTickets.length === 0 ? (
+          <div className="p-6 text-center text-xs text-slate-500">
+            No issues or suggestions submitted yet.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {recentTickets.map((t: any) => (
+              <div
+                key={t.id}
+                className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between hover:bg-slate-50/60 transition-colors"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-[11px] font-bold text-slate-700">
+                      {t.ticket_code}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        t.type === "SUGGESTION"
+                          ? "bg-blue-50 text-blue-700"
+                          : "bg-rose-50 text-rose-700"
+                      }`}
+                    >
+                      {t.type === "SUGGESTION" ? "Suggestion" : "Issue"}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        t.status === "RESOLVED"
+                          ? "bg-emerald-50 text-emerald-700"
+                          : t.status === "IN_PROGRESS"
+                          ? "bg-amber-50 text-amber-800"
+                          : "bg-slate-200 text-slate-800"
+                      }`}
+                    >
+                      {t.status === "IN_PROGRESS" ? "In Progress" : t.status}
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      · {t.business_name}
+                    </span>
+                  </div>
+                  <p className="text-sm font-bold text-slate-900 truncate">{t.subject}</p>
+                  <p className="text-xs text-slate-600 line-clamp-1">{t.message}</p>
+                </div>
+
+                <Link
+                  href="/admin/tickets"
+                  className="inline-flex shrink-0 items-center gap-1 self-start rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-600 hover:bg-blue-50 sm:self-auto"
+                >
+                  <span>Review</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Recently Registered Accounts Table with 1-click SSO */}

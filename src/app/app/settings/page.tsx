@@ -1,17 +1,17 @@
-import { requireAccountOwner, checkSubscriptionStatus } from "@/lib/auth";
-import { SettingsForm } from "@/components/settings/settings-form";
+import { requireBusinessAccount, checkSubscriptionStatus } from "@/lib/auth";
+import { sql } from "@/db";
+import { AccountWorkspace } from "@/components/account/account-workspace";
 import { SubscriptionExpiredScreen } from "@/components/subscription/subscription-expired-screen";
-import { SubscriptionManagementCard } from "@/components/subscription/subscription-management-card";
 import { getAccountSubscriptionOverview } from "@/lib/subscription-service";
 
 export const metadata = {
-  title: "Settings — BillYours",
+  title: "Account — BillYours",
 };
 
-export default async function SettingsPage() {
-  const session = await requireAccountOwner();
+export default async function AccountPage() {
+  const session = await requireBusinessAccount();
   const subStatus = checkSubscriptionStatus(session.account);
-  const canManageBilling =
+  const canManageAccount =
     session.membershipRole === "OWNER" || session.user.role === "ADMIN";
 
   if (subStatus.isExpired && !session.isImpersonating) {
@@ -20,14 +20,24 @@ export default async function SettingsPage() {
         businessName={session.account.businessName}
         ownerName={session.user.name}
         accountId={session.account.id}
-        canManageBilling={canManageBilling}
+        canManageBilling={canManageAccount}
         razorpaySubscriptionStatus={session.account.razorpaySubscriptionStatus}
         statusMessage={subStatus.message}
       />
     );
   }
 
-  const overview = await getAccountSubscriptionOverview(session.account.id);
+  const [overview, ticketRows] = await Promise.all([
+    canManageAccount ? getAccountSubscriptionOverview(session.account.id) : Promise.resolve(null),
+    sql`
+      SELECT id, ticket_code, type, subject, message, status, admin_notes, created_at
+      FROM support_tickets
+      WHERE account_id = ${session.account.id}
+      ORDER BY created_at DESC
+      LIMIT 25;
+    `,
+  ]);
+
   const payments = (overview?.payments || []).map((p: any) => ({
     id: String(p.id),
     razorpayPaymentId: String(p.razorpay_payment_id),
@@ -42,47 +52,62 @@ export default async function SettingsPage() {
     createdAt: new Date(p.created_at).toISOString(),
   }));
 
+  const initialTickets = (ticketRows as any[]).map((t) => ({
+    id: String(t.id),
+    ticketCode: String(t.ticket_code),
+    type: (t.type === "SUGGESTION" ? "SUGGESTION" : "ISSUE") as "ISSUE" | "SUGGESTION",
+    subject: String(t.subject),
+    message: String(t.message),
+    status: (
+      t.status === "RESOLVED"
+        ? "RESOLVED"
+        : t.status === "IN_PROGRESS"
+        ? "IN_PROGRESS"
+        : "OPEN"
+    ) as "OPEN" | "IN_PROGRESS" | "RESOLVED",
+    adminNotes: t.admin_notes ? String(t.admin_notes) : null,
+    createdAt: new Date(t.created_at).toISOString(),
+  }));
+
   return (
-    <div className="app-container app-scroll space-y-6">
-      <div>
-        <h1 className="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">Business Settings</h1>
-        <p className="text-xs md:text-sm text-slate-500">
-          Manage your business information, receipt preferences, and plan payments.
-        </p>
-      </div>
-
-      <SettingsForm account={session.account} user={session.user} />
-
-      <SubscriptionManagementCard
-        ownerEmail={session.user.email}
-        canManageBilling={canManageBilling}
-        initialState={{
-          status: subStatus.status,
-          daysRemaining: subStatus.daysRemaining,
-          subscriptionPlan: session.account.subscriptionPlan,
-          billingFrequency: session.account.billingFrequency || session.account.subscriptionPlan,
-          razorpaySubscriptionId: session.account.razorpaySubscriptionId,
-          razorpayOrderId: session.account.razorpayOrderId,
-          razorpayPlanId: session.account.razorpayPlanId,
-          razorpaySubscriptionStatus: session.account.razorpaySubscriptionStatus,
-          lastPaymentId: session.account.lastPaymentId,
-          lastPaymentAt: session.account.lastPaymentAt
-            ? session.account.lastPaymentAt.toISOString()
-            : null,
-          cancelAtPeriodEnd: session.account.cancelAtPeriodEnd,
-          cancelledAt: session.account.cancelledAt
-            ? session.account.cancelledAt.toISOString()
-            : null,
-          cancellationReason: session.account.cancellationReason,
-          trialEndsAt: session.account.trialEndsAt.toISOString(),
-          subscriptionStartsAt: session.account.subscriptionStartsAt
-            ? session.account.subscriptionStartsAt.toISOString()
-            : null,
-          subscriptionEndsAt: session.account.subscriptionEndsAt
-            ? session.account.subscriptionEndsAt.toISOString()
-            : null,
-          payments,
-        }}
+    <div className="app-container app-scroll">
+      <AccountWorkspace
+        account={session.account}
+        user={session.user}
+        canManageAccount={canManageAccount}
+        isImpersonating={session.isImpersonating}
+        subscriptionInitialState={
+          canManageAccount
+            ? {
+                status: subStatus.status,
+                daysRemaining: subStatus.daysRemaining,
+                subscriptionPlan: session.account.subscriptionPlan,
+                billingFrequency: session.account.billingFrequency || session.account.subscriptionPlan,
+                razorpaySubscriptionId: session.account.razorpaySubscriptionId,
+                razorpayOrderId: session.account.razorpayOrderId,
+                razorpayPlanId: session.account.razorpayPlanId,
+                razorpaySubscriptionStatus: session.account.razorpaySubscriptionStatus,
+                lastPaymentId: session.account.lastPaymentId,
+                lastPaymentAt: session.account.lastPaymentAt
+                  ? session.account.lastPaymentAt.toISOString()
+                  : null,
+                cancelAtPeriodEnd: session.account.cancelAtPeriodEnd,
+                cancelledAt: session.account.cancelledAt
+                  ? session.account.cancelledAt.toISOString()
+                  : null,
+                cancellationReason: session.account.cancellationReason,
+                trialEndsAt: session.account.trialEndsAt.toISOString(),
+                subscriptionStartsAt: session.account.subscriptionStartsAt
+                  ? session.account.subscriptionStartsAt.toISOString()
+                  : null,
+                subscriptionEndsAt: session.account.subscriptionEndsAt
+                  ? session.account.subscriptionEndsAt.toISOString()
+                  : null,
+                payments,
+              }
+            : null
+        }
+        initialTickets={initialTickets}
       />
     </div>
   );

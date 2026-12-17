@@ -32,7 +32,7 @@ const NAV_LINKS = [
   { href: "/app/items", label: "Items", shortLabel: "Items", icon: Package, tourId: "nav-items" },
   { href: "/app/customers", label: "Customers", shortLabel: "People", icon: Users, tourId: "nav-customers" },
   { href: "/app/staff", label: "Staff", shortLabel: "Staff", icon: UserCheck, tourId: "nav-staff" },
-  { href: "/app/settings", label: "Settings", shortLabel: "Settings", icon: Settings, tourId: "nav-settings" },
+  { href: "/app/settings", label: "Account", shortLabel: "Account", icon: Settings, tourId: "nav-settings" },
 ];
 
 export function AppNavbar({ businessName, ownerName }: AppNavbarProps) {

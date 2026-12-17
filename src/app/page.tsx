@@ -200,7 +200,9 @@ export default async function LandingPage(props: LandingPageProps) {
   const appHref = session
     ? session.user.role === "ADMIN" && !session.account
       ? "/admin"
-      : "/app/billing"
+      : session.account
+      ? "/app/billing"
+      : "/signup"
     : null;
 
   if (appHref) {

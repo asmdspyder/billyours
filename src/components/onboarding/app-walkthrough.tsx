@@ -180,12 +180,12 @@ export function AppWalkthrough({
       {
         id: "settings",
         targetTourId: "nav-settings",
-        title: "Settings",
+        title: "Account",
         description:
           membershipRole === "STAFF"
-            ? "Owners manage shop details shown on bills, receipt print format (Thermal or A4), and plan payments here."
-            : "Add your shop address, phone, and GSTIN for receipts, choose Thermal or A4 format, and manage your plan.",
-        highlightNote: "Shop details · Thermal / A4 · Subscription",
+            ? "Change your password or contact support & raise an issue/suggestion here."
+            : "Update shop details, receipt format (Thermal/A4), password, plan, or raise a support ticket.",
+        highlightNote: "Shop details · Password · Plan · Help & Support",
         icon: Settings,
         iconClass: "bg-slate-400/20 text-slate-200 border-slate-400/30",
       },
@@ -483,7 +483,7 @@ export function AppWalkthrough({
                 2
               </span>
               <span className="font-semibold text-slate-900">
-                Set shop details in <strong>Settings</strong>{" "}
+                Set shop details in <strong>Account</strong>{" "}
                 <span className="font-medium text-slate-600">(optional)</span>
               </span>
             </li>
