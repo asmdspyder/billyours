@@ -167,54 +167,12 @@ export async function completeBillAction(input: CompleteBillInput): Promise<Comp
       taxLabel: input.taxLabel,
     });
 
-    // 5. Handle tenant-scoped customer linking or atomic upsert (race-free)
-    let customerId: string | null = null;
-    let customerNameSnapshot = input.customerName?.trim() || null;
+    // 5. Prepare arrays for unnest() batch insertion inside single atomic CTE
+    const customerNameSnapshot = input.customerName?.trim() || null;
+    const hasNormalizedPhone = Boolean(normalizedPhone);
+    const newCustId = "cst_" + crypto.randomBytes(8).toString("hex");
+    const defaultCustomerName = customerNameSnapshot || "Customer";
 
-    if (normalizedPhone) {
-      const newCustId = "cst_" + crypto.randomBytes(8).toString("hex");
-      const defaultName = customerNameSnapshot || "Customer";
-
-      // Atomic upsert guarantees zero race conditions or duplicate customer creation
-      const custRes = await sql`
-        INSERT INTO customers (
-          id, account_id, name, phone, normalized_phone, state, gstin, created_at, updated_at
-        ) VALUES (
-          ${newCustId}, ${accountId}, ${defaultName}, ${rawPhone}, ${normalizedPhone},
-          ${customerState}, ${customerGstin}, NOW(), NOW()
-        )
-        ON CONFLICT (account_id, normalized_phone) WHERE archived_at IS NULL AND normalized_phone IS NOT NULL
-        DO UPDATE SET
-          name = CASE WHEN customers.name IN ('Customer', 'Walk-in Customer') THEN EXCLUDED.name ELSE customers.name END,
-          state = COALESCE(EXCLUDED.state, customers.state),
-          gstin = COALESCE(EXCLUDED.gstin, customers.gstin),
-          updated_at = NOW()
-        RETURNING id, name;
-      `;
-
-      if (custRes.length > 0) {
-        customerId = custRes[0].id;
-        if (!customerNameSnapshot) {
-          customerNameSnapshot = custRes[0].name;
-        }
-      }
-    }
-
-    // 4. Verify catalog item ownership to strictly prevent cross-tenant catalog references
-    const candidateItemIds = input.items
-      .map((it) => it.itemId)
-      .filter((id): id is string => typeof id === "string" && id.trim().length > 0);
-
-    let validItemIds = new Set<string>();
-    if (candidateItemIds.length > 0) {
-      const existingItems = await sql`
-        SELECT id FROM items
-        WHERE account_id = ${accountId} AND id = ANY(${candidateItemIds}::varchar[])
-      `;
-      validItemIds = new Set(existingItems.map((r: any) => r.id));
-    }
-
-    // 5. Prepare arrays for unnest() batch insertion inside CTE
     const itemIds: string[] = [];
     const catalogItemIds: (string | null)[] = [];
     const itemNames: string[] = [];
@@ -240,8 +198,9 @@ export async function completeBillAction(input: CompleteBillInput): Promise<Comp
       const processed = calc.items[i];
 
       itemIds.push("bli_" + crypto.randomBytes(8).toString("hex"));
-      const safeItemId = raw.itemId && validItemIds.has(raw.itemId) ? raw.itemId : null;
-      catalogItemIds.push(safeItemId);
+      const safeCandidateId =
+        typeof raw.itemId === "string" && raw.itemId.trim().length > 0 ? raw.itemId.trim() : null;
+      catalogItemIds.push(safeCandidateId);
       itemNames.push(raw.name.trim());
       unitPrices.push(processed.unitPrice);
       quantities.push(Number(processed.quantity));
@@ -291,9 +250,28 @@ export async function completeBillAction(input: CompleteBillInput): Promise<Comp
     const amountPaid = calc.grandTotal;
     const taxLabel = input.taxLabel?.trim() || account.defaultTaxLabel || "GST";
 
-    // 7. Execute sequence allocation, bill insert, line items insert, share link, and optional space reset atomically
-    const checkoutQuery = sql`
-      WITH next_seq AS (
+    const cleanStaffId = input.staffId?.trim() || null;
+
+    // 7. Execute customer upsert, sequence allocation, bill insert, item ownership validation + line items insert,
+    // share link, and optional space reset atomically in a single DB round-trip
+    const createdBills = await sql`
+      WITH upserted_customer AS (
+        INSERT INTO customers (
+          id, account_id, name, phone, normalized_phone, state, gstin, created_at, updated_at
+        )
+        SELECT
+          ${newCustId}, ${accountId}, ${defaultCustomerName}, ${rawPhone}, ${normalizedPhone},
+          ${customerState}, ${customerGstin}, NOW(), NOW()
+        WHERE ${hasNormalizedPhone}
+        ON CONFLICT (account_id, normalized_phone) WHERE archived_at IS NULL AND normalized_phone IS NOT NULL
+        DO UPDATE SET
+          name = CASE WHEN customers.name IN ('Customer', 'Walk-in Customer') THEN EXCLUDED.name ELSE customers.name END,
+          state = COALESCE(EXCLUDED.state, customers.state),
+          gstin = COALESCE(EXCLUDED.gstin, customers.gstin),
+          updated_at = NOW()
+        RETURNING id, name
+      ),
+      next_seq AS (
         INSERT INTO bill_sequences (id, account_id, year, current_number, updated_at)
         VALUES (${seqId}, ${accountId}, ${currentYear}, 1, NOW())
         ON CONFLICT (account_id, year)
@@ -318,10 +296,10 @@ export async function completeBillAction(input: CompleteBillInput): Promise<Comp
           ${prefix} || '-' || ${currentYear} || '-' || LPAD(next_seq.current_number::text, 6, '0'),
           ${cleanIdempotencyKey},
           ${payloadHash},
-          ${customerId},
-          ${customerNameSnapshot},
+          (SELECT id FROM upserted_customer LIMIT 1),
+          COALESCE(${customerNameSnapshot}, (SELECT name FROM upserted_customer LIMIT 1)),
           ${normalizedPhone},
-          ${input.staffId || null},
+          (SELECT s.id FROM staff_members s WHERE s.id = ${cleanStaffId} AND s.account_id = ${accountId} LIMIT 1),
           ${staffNameSnapshot},
           ${calc.subtotal},
           ${calc.discountType},
@@ -363,7 +341,7 @@ export async function completeBillAction(input: CompleteBillInput): Promise<Comp
           u.id,
           ${accountId},
           b.id,
-          u.catalog_item_id,
+          cat.id,
           u.item_name,
           u.unit_price,
           u.quantity,
@@ -408,6 +386,7 @@ export async function completeBillAction(input: CompleteBillInput): Promise<Comp
           hsn_code, tax_treatment, price_type, gst_rate, taxable_amount,
           cgst_rate, cgst_amount, sgst_rate, sgst_amount, igst_rate, igst_amount, total_tax, line_total
         )
+        LEFT JOIN items cat ON cat.id = u.catalog_item_id AND cat.account_id = ${accountId}
         RETURNING id
       ),
       inserted_link AS (
@@ -433,28 +412,20 @@ export async function completeBillAction(input: CompleteBillInput): Promise<Comp
           discount_value = 0,
           payment_method = 'CASH',
           updated_at = NOW()
-        WHERE id = ${cleanSpaceId}
+        WHERE ${Boolean(cleanSpaceId)}
+          AND id = ${cleanSpaceId}
           AND account_id = ${accountId}
+          AND EXISTS (SELECT 1 FROM inserted_bill)
+      ),
+      deleted_space_items AS (
+        DELETE FROM billing_space_items
+        WHERE ${Boolean(cleanSpaceId)}
+          AND account_id = ${accountId}
+          AND space_id = ${cleanSpaceId}
           AND EXISTS (SELECT 1 FROM inserted_bill)
       )
       SELECT id, bill_number FROM inserted_bill;
     `;
-
-    const createdBills = cleanSpaceId
-      ? (
-          await sql.transaction([
-            checkoutQuery,
-            sql`
-              DELETE FROM billing_space_items
-              WHERE account_id = ${accountId}
-                AND space_id = ${cleanSpaceId}
-                AND EXISTS (
-                  SELECT 1 FROM billing_spaces WHERE id = ${cleanSpaceId} AND account_id = ${accountId}
-                );
-            `,
-          ])
-        )[0]
-      : await checkoutQuery;
 
     if (!createdBills || createdBills.length === 0) {
       throw new Error("Failed to insert invoice record atomically.");
@@ -462,9 +433,8 @@ export async function completeBillAction(input: CompleteBillInput): Promise<Comp
 
     const createdBill = createdBills[0];
 
-    // 8. Revalidate paths outside of the database write
+    // 8. Revalidate downstream list/analytics paths (avoid re-rendering /app/billing since client immediately redirects away)
     revalidatePath("/app/bills");
-    revalidatePath("/app/billing");
     revalidatePath("/app/dashboard");
     revalidatePath("/app/staff");
 

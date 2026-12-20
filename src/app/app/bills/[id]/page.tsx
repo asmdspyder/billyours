@@ -33,103 +33,103 @@ export default async function BillDetailPage(props: BillPageProps) {
   const searchParams = await props.searchParams;
   const billId = params.id;
 
-  // Strict tenant-scoped query with customer, user, and live business account joins
-  const bills = await sql`
-    SELECT
-      b.id,
-      b.account_id,
-      b.bill_number,
-      b.customer_id,
-      b.customer_name_snapshot,
-      b.customer_phone_snapshot,
-      c.name as linked_customer_name,
-      c.phone as linked_customer_phone,
-      c.email as linked_customer_email,
-      b.staff_id,
-      b.staff_name_snapshot,
-      b.subtotal,
-      b.discount_type,
-      b.discount_value,
-      b.discount_amount,
-      b.tax_enabled,
-      b.tax_label,
-      b.tax_rate,
-      b.tax_inclusive,
-      b.taxable_amount,
-      b.tax_amount,
-      b.place_of_supply_state,
-      b.is_inter_state,
-      b.total_cgst,
-      b.total_sgst,
-      b.total_igst,
-      b.total_tax,
-      b.round_off,
-      b.grand_total,
-      b.payment_status,
-      b.payment_method,
-      b.amount_paid,
-      b.status,
-      b.notes,
-      b.completed_at,
-      b.cancelled_at,
-      b.cancellation_reason,
-      u.name as created_by_name,
-      c.gstin as customer_gstin,
-      c.state as customer_state,
-      ba.business_name,
-      ba.owner_name,
-      ba.business_phone,
-      ba.business_email,
-      ba.address as business_address,
-      ba.state as business_state,
-      ba.currency,
-      ba.gstin as business_gstin,
-      ba.gst_registration_type as business_gst_type,
-      ba.fssai as business_fssai,
-      ba.website as business_website,
-      ba.facebook as business_facebook,
-      ba.instagram as business_instagram,
-      ba.google_review_link as business_google_review_link
-    FROM bills b
-    JOIN business_accounts ba ON b.account_id = ba.id
-    LEFT JOIN users u ON b.created_by_user_id = u.id
-    LEFT JOIN customers c ON b.customer_id = c.id AND c.account_id = b.account_id
-    WHERE b.id = ${billId}
-      AND b.account_id = ${accountId}
-    LIMIT 1;
-  `;
+  // Strict tenant-scoped query with customer, user, and live business account joins (in parallel with line items)
+  const [bills, items] = await Promise.all([
+    sql`
+      SELECT
+        b.id,
+        b.account_id,
+        b.bill_number,
+        b.customer_id,
+        b.customer_name_snapshot,
+        b.customer_phone_snapshot,
+        c.name as linked_customer_name,
+        c.phone as linked_customer_phone,
+        c.email as linked_customer_email,
+        b.staff_id,
+        b.staff_name_snapshot,
+        b.subtotal,
+        b.discount_type,
+        b.discount_value,
+        b.discount_amount,
+        b.tax_enabled,
+        b.tax_label,
+        b.tax_rate,
+        b.tax_inclusive,
+        b.taxable_amount,
+        b.tax_amount,
+        b.place_of_supply_state,
+        b.is_inter_state,
+        b.total_cgst,
+        b.total_sgst,
+        b.total_igst,
+        b.total_tax,
+        b.round_off,
+        b.grand_total,
+        b.payment_status,
+        b.payment_method,
+        b.amount_paid,
+        b.status,
+        b.notes,
+        b.completed_at,
+        b.cancelled_at,
+        b.cancellation_reason,
+        u.name as created_by_name,
+        c.gstin as customer_gstin,
+        c.state as customer_state,
+        ba.business_name,
+        ba.owner_name,
+        ba.business_phone,
+        ba.business_email,
+        ba.address as business_address,
+        ba.state as business_state,
+        ba.currency,
+        ba.gstin as business_gstin,
+        ba.gst_registration_type as business_gst_type,
+        ba.fssai as business_fssai,
+        ba.website as business_website,
+        ba.facebook as business_facebook,
+        ba.instagram as business_instagram,
+        ba.google_review_link as business_google_review_link
+      FROM bills b
+      JOIN business_accounts ba ON b.account_id = ba.id
+      LEFT JOIN users u ON b.created_by_user_id = u.id
+      LEFT JOIN customers c ON b.customer_id = c.id AND c.account_id = b.account_id
+      WHERE b.id = ${billId}
+        AND b.account_id = ${accountId}
+      LIMIT 1;
+    `,
+    sql`
+      SELECT
+        id,
+        item_name_snapshot,
+        unit_price,
+        quantity,
+        line_subtotal,
+        hsn_sac_code,
+        tax_treatment,
+        price_type,
+        gst_rate,
+        taxable_amount,
+        cgst_rate,
+        cgst_amount,
+        sgst_rate,
+        sgst_amount,
+        igst_rate,
+        igst_amount,
+        total_tax,
+        line_total
+      FROM bill_items
+      WHERE bill_id = ${billId} AND account_id = ${accountId}
+      ORDER BY created_at ASC;
+    `,
+  ]);
 
   if (bills.length === 0) {
     notFound();
   }
 
   const bill = bills[0];
-
-  // Fetch immutable line item snapshots
-  const items = await sql`
-    SELECT
-      id,
-      item_name_snapshot,
-      unit_price,
-      quantity,
-      line_subtotal,
-      hsn_sac_code,
-      tax_treatment,
-      price_type,
-      gst_rate,
-      taxable_amount,
-      cgst_rate,
-      cgst_amount,
-      sgst_rate,
-      sgst_amount,
-      igst_rate,
-      igst_amount,
-      total_tax,
-      line_total
-    FROM bill_items
-    WHERE bill_id = ${billId} AND account_id = ${accountId}
-    ORDER BY created_at ASC;
-  `;
 
   // Use shareToken if provided in query or create if needed
   let shareToken = searchParams.token?.trim() || "";

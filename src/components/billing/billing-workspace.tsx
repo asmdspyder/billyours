@@ -36,7 +36,6 @@ import {
   createBillingSpaceAction,
   deleteBillingSpaceAction,
   renameBillingSpaceAction,
-  syncBillingSpaceDraftAction,
 } from "@/actions/billing-space-actions";
 import {
   MAX_BILLING_SPACES,
@@ -89,6 +88,7 @@ interface BillingWorkspaceProps {
   categories: string[];
   staffList?: StaffOption[];
   initialSpaces?: BillingSpaceData[];
+  serverRenderedAt?: number;
 }
 
 export function BillingWorkspace({
@@ -97,10 +97,12 @@ export function BillingWorkspace({
   categories,
   staffList,
   initialSpaces,
+  serverRenderedAt = 0,
 }: BillingWorkspaceProps) {
   const router = useRouter();
   const DRAFT_STORAGE_KEY = `billyours_billing_draft_${business.id}`;
   const ACTIVE_SPACE_STORAGE_KEY = `billyours_active_space_${business.id}`;
+  const SPACES_MIRROR_STORAGE_KEY = `billyours_spaces_mirror_${business.id}`;
 
   // Mobile: active tab — "items" or "bill"
   const [mobileTab, setMobileTab] = useState<"items" | "bill">("items");
@@ -186,6 +188,7 @@ export function BillingWorkspace({
   // Refs for debounced DB sync and per-space idempotency keys
   const latestSpacesRef = useRef<BillingSpaceData[]>(spaces);
   latestSpacesRef.current = spaces;
+  const hasLocalMutationRef = useRef(false);
   const syncTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const inFlightSyncPromisesRef = useRef<Map<string, Promise<void>>>(new Map());
   const pendingResyncSpacesRef = useRef<Set<string>>(new Set());
@@ -211,7 +214,9 @@ export function BillingWorkspace({
   const existingCustomerFound = Boolean(existingCustomerFoundBySpace[activeSpace.id]);
 
   // ─── Background Debounced DB Sync per Space (serialized per spaceId) ──────
-  const flushSpaceSync = useCallback((spaceId: string) => {
+  // Uses a lightweight API endpoint (never a Server Action with revalidatePath)
+  // so typing/tapping never triggers server-side RSC re-renders or busts router cache.
+  const flushSpaceSync = useCallback((spaceId: string, keepalive = false) => {
     const existingTimer = syncTimersRef.current.get(spaceId);
     if (existingTimer) {
       clearTimeout(existingTimer);
@@ -227,7 +232,7 @@ export function BillingWorkspace({
     }
 
     const epochAtStart = spaceMutationEpochRef.current[spaceId] || 0;
-    const syncPromise = syncBillingSpaceDraftAction({
+    const payload = JSON.stringify({
       spaceId: space.id,
       customerName: space.customerName,
       customerPhone: space.customerPhone,
@@ -246,6 +251,13 @@ export function BillingWorkspace({
         gstRate: line.gstRate,
         priceType: line.priceType,
       })),
+    });
+
+    const syncPromise = fetch("/api/app/billing-spaces/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: payload,
+      keepalive,
     })
       .then(() => undefined)
       .catch((err) => {
@@ -275,22 +287,33 @@ export function BillingWorkspace({
       const timer = setTimeout(() => {
         syncTimersRef.current.delete(spaceId);
         flushSpaceSync(spaceId);
-      }, 250);
+      }, 500);
       syncTimersRef.current.set(spaceId, timer);
     },
     [flushSpaceSync]
   );
 
-  // Flush any pending space syncs on unmount
+  // Flush any pending space syncs on unmount with keepalive so tab switches never cancel the write
   useEffect(() => {
     const timers = syncTimersRef.current;
     return () => {
       const pendingIds = Array.from(timers.keys());
       for (const id of pendingIds) {
-        flushSpaceSync(id);
+        flushSpaceSync(id, true);
       }
     };
   }, [flushSpaceSync]);
+
+  // Persist local space edits to sessionStorage mirror so <30s Client Router Cache hits stay fresh
+  useEffect(() => {
+    if (!hasLocalMutationRef.current) return;
+    try {
+      sessionStorage.setItem(
+        SPACES_MIRROR_STORAGE_KEY,
+        JSON.stringify({ updatedAt: Date.now(), spaces })
+      );
+    } catch {}
+  }, [spaces, SPACES_MIRROR_STORAGE_KEY]);
 
   // Helper to update a specific space (defaults to activeSpace.id)
   const updateSpaceById = useCallback(
@@ -300,6 +323,7 @@ export function BillingWorkspace({
         sessionStorage.removeItem(`pos_active_checkout_key_${spaceId}`);
       } catch {}
 
+      hasLocalMutationRef.current = true;
       setSpaces((prev) =>
         prev.map((sp) => (sp.id === spaceId ? updater(sp) : sp))
       );
@@ -311,11 +335,29 @@ export function BillingWorkspace({
     [scheduleSpaceSync]
   );
 
-  // Restore last active space & migrate legacy localStorage draft (once)
+  // Restore fresher client-side draft mirror (if navigated back via Client Router Cache),
+  // restore last active space, & migrate legacy localStorage draft (once)
   useEffect(() => {
     try {
+      let currentSpaces = latestSpacesRef.current;
+      const rawMirror = sessionStorage.getItem(SPACES_MIRROR_STORAGE_KEY);
+      if (rawMirror) {
+        const parsedMirror = JSON.parse(rawMirror);
+        if (
+          parsedMirror &&
+          typeof parsedMirror.updatedAt === "number" &&
+          parsedMirror.updatedAt > serverRenderedAt &&
+          Array.isArray(parsedMirror.spaces) &&
+          parsedMirror.spaces.length > 0
+        ) {
+          currentSpaces = parsedMirror.spaces;
+          latestSpacesRef.current = currentSpaces;
+          setSpaces(currentSpaces);
+        }
+      }
+
       const savedActiveId = localStorage.getItem(ACTIVE_SPACE_STORAGE_KEY);
-      if (savedActiveId && latestSpacesRef.current.some((s) => s.id === savedActiveId)) {
+      if (savedActiveId && currentSpaces.some((s) => s.id === savedActiveId)) {
         setActiveSpaceId(savedActiveId);
       }
 
@@ -323,7 +365,7 @@ export function BillingWorkspace({
       if (legacySaved) {
         localStorage.removeItem(DRAFT_STORAGE_KEY);
         const parsed = JSON.parse(legacySaved);
-        const firstSpace = latestSpacesRef.current[0];
+        const firstSpace = currentSpaces[0];
         if (
           firstSpace &&
           firstSpace.items.length === 0 &&
@@ -434,6 +476,7 @@ export function BillingWorkspace({
         ...res.space,
         staffId: res.space.staffId || defaultStaffId,
       };
+      hasLocalMutationRef.current = true;
       setSpaces((prev) => [...prev, newSpace]);
       setActiveSpaceId(newSpace.id);
       setShowTaxBreakdownModal(false);
@@ -491,6 +534,7 @@ export function BillingWorkspace({
         setRenameError(res.error || "Failed to rename space.");
         return;
       }
+      hasLocalMutationRef.current = true;
       setSpaces((prev) =>
         prev.map((sp) => (sp.id === targetId ? { ...sp, name: res.name || trimmed } : sp))
       );
@@ -529,6 +573,7 @@ export function BillingWorkspace({
 
       const currentIndex = spaces.findIndex((s) => s.id === space.id);
       const remaining = spaces.filter((s) => s.id !== space.id);
+      hasLocalMutationRef.current = true;
       setSpaces(remaining);
 
       if (activeSpace.id === space.id && remaining.length > 0) {
@@ -901,22 +946,28 @@ export function BillingWorkspace({
         } catch {}
 
         // Reset ONLY the completed space locally, keeping other spaces intact
-        setSpaces((prev) =>
-          prev.map((sp) =>
-            sp.id === targetSpaceId
-              ? {
-                  ...sp,
-                  items: [],
-                  customerPhone: "",
-                  customerName: "",
-                  staffId: defaultStaffId,
-                  discountType: null,
-                  discountValue: "0",
-                  paymentMethod: "CASH",
-                }
-              : sp
-          )
+        hasLocalMutationRef.current = true;
+        const resetSpaces = latestSpacesRef.current.map((sp) =>
+          sp.id === targetSpaceId
+            ? {
+                ...sp,
+                items: [],
+                customerPhone: "",
+                customerName: "",
+                staffId: defaultStaffId,
+                discountType: null,
+                discountValue: "0",
+                paymentMethod: "CASH" as const,
+              }
+            : sp
         );
+        try {
+          sessionStorage.setItem(
+            SPACES_MIRROR_STORAGE_KEY,
+            JSON.stringify({ updatedAt: Date.now(), spaces: resetSpaces })
+          );
+        } catch {}
+        setSpaces(resetSpaces);
         setCashReceivedBySpace((prev) => ({ ...prev, [targetSpaceId]: "" }));
         setExistingCustomerFoundBySpace((prev) => ({ ...prev, [targetSpaceId]: false }));
         router.push(`/app/bills/${res.billId}${res.shareToken ? `?token=${res.shareToken}` : ""}`);

@@ -142,6 +142,7 @@ export default async function BillingPage() {
         isDefault: Boolean(s.is_default),
       }))}
       initialSpaces={initialSpaces}
+      serverRenderedAt={Date.now()}
     />
   );
 }

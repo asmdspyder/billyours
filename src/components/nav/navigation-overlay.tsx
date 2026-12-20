@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { PageLoader } from "@/components/ui/page-loader";
@@ -47,7 +47,6 @@ export function NavigationOverlay() {
   // Cached or fast pages render before this flips, so they appear with no loader at all.
   const showLoader = useDelayedFlag(isNavigating);
   const previousRouteKey = useRef(routeKey);
-  const [finishAfterCycle, setFinishAfterCycle] = useState(false);
 
   useEffect(() => {
     // Capture phase: Next's <Link> calls preventDefault() itself, so a bubbling
@@ -60,31 +59,21 @@ export function NavigationOverlay() {
     return () => document.removeEventListener("click", handleClick, true);
   }, []);
 
-  // Keep the overlay until the receipt finishes its current cycle, so it is not
-  // cut off halfway through printing when a route finishes quickly.
+  // Dismiss the overlay immediately once the destination route has rendered so
+  // users never wait on an extra animation cycle after the page is already ready.
   useEffect(() => {
     if (previousRouteKey.current === routeKey) return;
     previousRouteKey.current = routeKey;
-    if (!isNavigating) return;
-
-    if (showLoader && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setFinishAfterCycle(true);
-    } else {
+    if (isNavigating) {
       setPendingNavigation(null);
     }
-  }, [isNavigating, routeKey, showLoader]);
+  }, [isNavigating, routeKey]);
 
   useEffect(() => {
     if (!isNavigating) return;
     const timeout = window.setTimeout(() => setPendingNavigation(null), MAX_PENDING_MS);
     return () => window.clearTimeout(timeout);
   }, [isNavigating]);
-
-  const handleCycleComplete = () => {
-    if (!finishAfterCycle) return;
-    setFinishAfterCycle(false);
-    setPendingNavigation(null);
-  };
 
   return (
     <div
@@ -103,7 +92,7 @@ export function NavigationOverlay() {
         )}
       >
         {/* Paused while hidden, so the idle overlay costs nothing and still fades out intact. */}
-        <PageLoader paused={!showLoader} onCycleComplete={handleCycleComplete} />
+        <PageLoader paused={!showLoader} />
       </div>
     </div>
   );

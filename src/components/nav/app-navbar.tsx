@@ -65,11 +65,12 @@ export function AppNavbar({ businessName, ownerName }: AppNavbarProps) {
     });
   }, [activePathname]);
 
-  // Intent prefetch: fully load a tab's page as soon as it is hovered, focused or
-  // touched, so it is usually ready (and cached) before the click lands. Safe here
-  // because every primary tab's page only reads data while rendering.
+  // Intent prefetch: fully load a tab's page data past loading.tsx as soon as it
+  // is hovered, focused or touched, so it is ready before the click lands.
   const prefetchTab = (href: string) => {
-    if (href !== pathname) router.prefetch(href);
+    if (href === pathname) return;
+    type PrefetchOptions = NonNullable<Parameters<typeof router.prefetch>[1]>;
+    router.prefetch(href, { kind: "full" as PrefetchOptions["kind"] });
   };
   const ownerInitial = ownerName ? ownerName.charAt(0).toUpperCase() : "O";
 
@@ -102,6 +103,7 @@ export function AppNavbar({ businessName, ownerName }: AppNavbarProps) {
               <Link
                 key={link.href}
                 href={link.href}
+                prefetch={false}
                 data-tour-id={link.tourId}
                 onMouseEnter={() => prefetchTab(link.href)}
                 onFocus={() => prefetchTab(link.href)}
@@ -200,6 +202,7 @@ export function AppNavbar({ businessName, ownerName }: AppNavbarProps) {
               <Link
                 key={link.href}
                 href={link.href}
+                prefetch={false}
                 data-tour-id={link.tourId}
                 onTouchStart={() => prefetchTab(link.href)}
                 onFocus={() => prefetchTab(link.href)}
