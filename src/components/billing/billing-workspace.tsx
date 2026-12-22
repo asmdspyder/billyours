@@ -253,17 +253,24 @@ export function BillingWorkspace({
       })),
     });
 
+    const syncController = !keepalive ? new AbortController() : null;
+    const syncTimeoutId = syncController
+      ? setTimeout(() => syncController.abort(), 6_000)
+      : null;
+
     const syncPromise = fetch("/api/app/billing-spaces/sync", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: payload,
       keepalive,
+      ...(syncController ? { signal: syncController.signal } : {}),
     })
       .then(() => undefined)
       .catch((err) => {
         console.error("[SPACE_SYNC_ERROR]", err);
       })
       .finally(() => {
+        if (syncTimeoutId) clearTimeout(syncTimeoutId);
         inFlightSyncPromisesRef.current.delete(spaceId);
         if (
           pendingResyncSpacesRef.current.has(spaceId) &&

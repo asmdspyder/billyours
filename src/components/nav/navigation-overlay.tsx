@@ -8,16 +8,16 @@ import { useDelayedFlag } from "@/hooks/use-delayed-flag";
 import { setPendingNavigation, usePendingNavigation } from "./navigation-state";
 
 /** Safety net: never leave the page blocked if a navigation is cancelled or fails. */
-const MAX_PENDING_MS = 15_000;
+const MAX_PENDING_MS = 8_000;
 
 const INTERACTIVE_SELECTOR = "a[href], button, input, select, textarea, label, summary, [role='button']";
 
 /**
  * Returns the destination when a click will navigate to another page of this app:
- * a plain left click on a same-origin link (no new tab, download or modifier key)
- * whose target differs from the current URL by more than its hash. Otherwise null.
+ * a plain left click on a same-origin link (no new tab, download or modifier key),
+ * plus whether it resolves to the current URL.
  */
-function getNavigationTarget(event: MouseEvent): URL | null {
+function classifyLinkClick(event: MouseEvent): { url: URL; isSamePage: boolean } | null {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
   if (!(event.target instanceof Element)) return null;
 
@@ -30,7 +30,7 @@ function getNavigationTarget(event: MouseEvent): URL | null {
   const url = new URL(anchor.href, window.location.href);
   if (url.origin !== window.location.origin) return null;
   const isSamePage = url.pathname === window.location.pathname && url.search === window.location.search;
-  return isSamePage ? null : url;
+  return { url, isSamePage };
 }
 
 /**
@@ -52,11 +52,22 @@ export function NavigationOverlay() {
     // Capture phase: Next's <Link> calls preventDefault() itself, so a bubbling
     // listener could not tell a link navigation apart from a cancelled click.
     const handleClick = (event: MouseEvent) => {
-      const target = getNavigationTarget(event);
-      if (target) setPendingNavigation(target.pathname);
+      const target = classifyLinkClick(event);
+      if (!target) return;
+      // Clicking back to the already-active route cancels an in-flight transition.
+      if (target.isSamePage) {
+        setPendingNavigation(null);
+      } else {
+        setPendingNavigation(target.url.pathname);
+      }
     };
+    const handlePopState = () => setPendingNavigation(null);
     document.addEventListener("click", handleClick, true);
-    return () => document.removeEventListener("click", handleClick, true);
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      document.removeEventListener("click", handleClick, true);
+      window.removeEventListener("popstate", handlePopState);
+    };
   }, []);
 
   // Dismiss the overlay immediately once the destination route has rendered so

@@ -6,6 +6,7 @@ import { sql } from "@/db";
 import { rethrowIfNextControlFlow, requirePlatformAdmin, recordAdminAuditLog } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { cancelRazorpaySubscription, fetchRazorpaySubscription } from "@/lib/razorpay";
 import { isValidBillingFrequency } from "@/lib/razorpay-core";
 import { resolveBillingFrequencyForPlanId, syncSubscriptionFromRazorpay } from "@/lib/subscription-service";
@@ -93,11 +94,13 @@ export async function adminCreateAccountAction(
       loginEmail: email,
       planLabel: `${trialDays}-Day Free Trial`,
     });
-    await sendEmailSafe({
-      to: email,
-      subject: welcomeMail.subject,
-      html: welcomeMail.html,
-      text: welcomeMail.text,
+    after(async () => {
+      await sendEmailSafe({
+        to: email,
+        subject: welcomeMail.subject,
+        html: welcomeMail.html,
+        text: welcomeMail.text,
+      });
     });
 
     revalidatePath("/admin");
@@ -313,31 +316,46 @@ export async function adminCancelRazorpaySubscriptionAction(
  */
 export async function startImpersonationAction(targetAccountId: string): Promise<void> {
   const adminSession = await requirePlatformAdmin();
+  const logId = "aud_" + crypto.randomBytes(8).toString("hex");
 
-  // Validate target account exists
-  const targetAcc = await sql`
-    SELECT id, business_name FROM business_accounts WHERE id = ${targetAccountId} LIMIT 1;
+  // Validate target account, update session, and write audit log in one round-trip
+  const rows = await sql`
+    WITH target_acc AS (
+      SELECT id, business_name
+      FROM business_accounts
+      WHERE id = ${targetAccountId}
+      LIMIT 1
+    ),
+    updated_session AS (
+      UPDATE sessions s
+      SET
+        active_account_id = t.id,
+        impersonated_by_admin_id = ${adminSession.user.id}
+      FROM target_acc t
+      WHERE s.id = ${adminSession.session.id}
+      RETURNING t.id, t.business_name
+    ),
+    inserted_audit AS (
+      INSERT INTO admin_audit_logs (
+        id, admin_user_id, target_account_id, action, details, impersonation_session_id, created_at
+      )
+      SELECT
+        ${logId},
+        ${adminSession.user.id},
+        u.id,
+        'IMPERSONATION_STARTED',
+        jsonb_build_object('targetBusinessName', u.business_name)::text,
+        ${adminSession.session.id},
+        NOW()
+      FROM updated_session u
+      RETURNING id
+    )
+    SELECT id FROM updated_session;
   `;
-  if (targetAcc.length === 0) {
+
+  if (rows.length === 0) {
     throw new Error("Target account not found");
   }
-
-  // Update admin's current session with activeAccountId = targetAccountId and impersonatedByAdminId = adminSession.user.id
-  await sql`
-    UPDATE sessions
-    SET
-      active_account_id = ${targetAccountId},
-      impersonated_by_admin_id = ${adminSession.user.id}
-    WHERE id = ${adminSession.session.id};
-  `;
-
-  await recordAdminAuditLog(
-    adminSession.user.id,
-    targetAccountId,
-    "IMPERSONATION_STARTED",
-    { targetBusinessName: targetAcc[0].business_name },
-    adminSession.session.id
-  );
 
   // The session now points at a different account: drop every cached page.
   revalidatePath("/", "layout");
@@ -350,25 +368,31 @@ export async function startImpersonationAction(targetAccountId: string): Promise
 export async function stopImpersonationAction(): Promise<void> {
   const session = await requirePlatformAdmin();
   const targetAccountId = session.session.activeAccountId;
+  const logId = "aud_" + crypto.randomBytes(8).toString("hex");
 
-  // Clear impersonation on session
   await sql`
-    UPDATE sessions
-    SET
-      active_account_id = NULL,
-      impersonated_by_admin_id = NULL
-    WHERE id = ${session.session.id};
+    WITH cleared_session AS (
+      UPDATE sessions
+      SET
+        active_account_id = NULL,
+        impersonated_by_admin_id = NULL
+      WHERE id = ${session.session.id}
+      RETURNING id
+    )
+    INSERT INTO admin_audit_logs (
+      id, admin_user_id, target_account_id, action, details, impersonation_session_id, created_at
+    )
+    SELECT
+      ${logId},
+      ${session.user.id},
+      ${targetAccountId},
+      'IMPERSONATION_ENDED',
+      '{}',
+      ${session.session.id},
+      NOW()
+    FROM cleared_session
+    WHERE ${Boolean(targetAccountId)};
   `;
-
-  if (targetAccountId) {
-    await recordAdminAuditLog(
-      session.user.id,
-      targetAccountId,
-      "IMPERSONATION_ENDED",
-      {},
-      session.session.id
-    );
-  }
 
   // The session no longer points at the impersonated account: drop every cached page.
   revalidatePath("/", "layout");
@@ -435,11 +459,13 @@ export async function updateSupportTicketAction(
         status,
         adminNotes: cleanNotes,
       });
-      await sendEmailSafe({
-        to: recipientEmail,
-        subject: replyMail.subject,
-        html: replyMail.html,
-        text: replyMail.text,
+      after(async () => {
+        await sendEmailSafe({
+          to: recipientEmail,
+          subject: replyMail.subject,
+          html: replyMail.html,
+          text: replyMail.text,
+        });
       });
     }
 

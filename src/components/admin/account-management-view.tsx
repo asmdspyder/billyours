@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ExternalLink,
@@ -104,6 +105,7 @@ export function AccountManagementView({
   payments = [],
   auditLogs,
 }: AccountManagementViewProps) {
+  const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -121,6 +123,17 @@ export function AccountManagementView({
       ? account.subscriptionPlan
       : ""
   );
+
+  useEffect(() => {
+    setCustomTrialDate(toDateInputValue(account.trialEndsAt));
+    setCustomSubDate(toDateInputValue(account.subscriptionEndsAt));
+    setManualSubStatus(account.subscriptionStatus);
+    setManualPlan(
+      account.subscriptionPlan === "MONTHLY" || account.subscriptionPlan === "YEARLY"
+        ? account.subscriptionPlan
+        : ""
+    );
+  }, [account.trialEndsAt, account.subscriptionEndsAt, account.subscriptionStatus, account.subscriptionPlan]);
   const [pendingAction, setPendingAction] = useState<
     | { type: "status"; newStatus: "ACTIVE" | "SUSPENDED" | "ARCHIVED" }
     | { type: "expire" }
@@ -139,7 +152,7 @@ export function AccountManagementView({
       setPendingAction(null);
       if (res.success) {
         setFeedbackMsg(`Account status updated to ${newStatus}.`);
-        window.location.reload();
+        router.refresh();
       } else {
         setErrorMsg(res.error || "Failed to update status.");
       }
@@ -158,7 +171,7 @@ export function AccountManagementView({
       });
       if (res.success) {
         setFeedbackMsg(`Trial extended by ${days} days.`);
-        window.location.reload();
+        router.refresh();
       } else {
         setErrorMsg(res.error || "Failed to extend trial.");
       }
@@ -178,7 +191,7 @@ export function AccountManagementView({
       });
       if (res.success) {
         setFeedbackMsg(`Activated ${plan} plan for 1 ${plan === "MONTHLY" ? "month" : "year"}.`);
-        window.location.reload();
+        router.refresh();
       } else {
         setErrorMsg(res.error || "Failed to activate subscription.");
       }
@@ -214,7 +227,7 @@ export function AccountManagementView({
 
       if (res.success) {
         setFeedbackMsg("Manual access status and expiry dates saved.");
-        window.location.reload();
+        router.refresh();
       } else {
         setErrorMsg(res.error || "Failed to update expiry dates.");
       }
@@ -236,7 +249,7 @@ export function AccountManagementView({
       setPendingAction(null);
       if (res.success) {
         setFeedbackMsg("Account subscription has been marked EXPIRED.");
-        window.location.reload();
+        router.refresh();
       } else {
         setErrorMsg(res.error || "Failed to expire subscription.");
       }
@@ -253,7 +266,7 @@ export function AccountManagementView({
             ? "Razorpay subscription scheduled to cancel at period end."
             : "Razorpay subscription cancelled immediately."
         );
-        window.location.reload();
+        router.refresh();
       } else {
         setErrorMsg(res.error || "Failed to cancel Razorpay subscription.");
       }

@@ -39,6 +39,8 @@ export function AppNavbar({ businessName, ownerName }: AppNavbarProps) {
   const pathname = usePathname();
   const router = useRouter();
   const navRef = useRef<HTMLElement>(null);
+  const prefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prefetchedAtRef = useRef<Record<string, number>>({});
   // Highlight the destination tab as soon as it is clicked, not after the page loads.
   const activePathname = usePendingNavigation() ?? pathname;
 
@@ -65,12 +67,34 @@ export function AppNavbar({ businessName, ownerName }: AppNavbarProps) {
     });
   }, [activePathname]);
 
-  // Intent prefetch: fully load a tab's page data past loading.tsx as soon as it
-  // is hovered, focused or touched, so it is ready before the click lands.
-  const prefetchTab = (href: string) => {
+  // Intent prefetch: wait briefly (80ms) on hover/focus so sweeping the cursor across
+  // tabs doesn't flood the database, and skip re-prefetching within 20 seconds.
+  const cancelPrefetchIntent = () => {
+    if (prefetchTimerRef.current) {
+      clearTimeout(prefetchTimerRef.current);
+      prefetchTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => cancelPrefetchIntent, []);
+
+  const prefetchTab = (href: string, immediate = false) => {
     if (href === pathname) return;
-    type PrefetchOptions = NonNullable<Parameters<typeof router.prefetch>[1]>;
-    router.prefetch(href, { kind: "full" as PrefetchOptions["kind"] });
+    const now = Date.now();
+    if (now - (prefetchedAtRef.current[href] || 0) < 20_000) return;
+
+    cancelPrefetchIntent();
+    const run = () => {
+      prefetchedAtRef.current[href] = Date.now();
+      type PrefetchOptions = NonNullable<Parameters<typeof router.prefetch>[1]>;
+      router.prefetch(href, { kind: "full" as PrefetchOptions["kind"] });
+    };
+
+    if (immediate) {
+      run();
+    } else {
+      prefetchTimerRef.current = setTimeout(run, 80);
+    }
   };
   const ownerInitial = ownerName ? ownerName.charAt(0).toUpperCase() : "O";
 
@@ -106,7 +130,8 @@ export function AppNavbar({ businessName, ownerName }: AppNavbarProps) {
                 prefetch={false}
                 data-tour-id={link.tourId}
                 onMouseEnter={() => prefetchTab(link.href)}
-                onFocus={() => prefetchTab(link.href)}
+                onMouseLeave={cancelPrefetchIntent}
+                onFocus={() => prefetchTab(link.href, true)}
                 data-active={active ? "true" : undefined}
                 aria-current={active ? "page" : undefined}
                 aria-label={link.label}
@@ -204,8 +229,7 @@ export function AppNavbar({ businessName, ownerName }: AppNavbarProps) {
                 href={link.href}
                 prefetch={false}
                 data-tour-id={link.tourId}
-                onTouchStart={() => prefetchTab(link.href)}
-                onFocus={() => prefetchTab(link.href)}
+                onFocus={() => prefetchTab(link.href, true)}
                 aria-current={active ? "page" : undefined}
                 aria-label={link.label}
                 title={link.label}

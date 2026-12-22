@@ -12,51 +12,44 @@ export default async function AdminAccountDetailPage(props: AdminAccountDetailPa
   const params = await props.params;
   const accountId = params.id;
 
-  const accounts = await sql`
-    SELECT
-      id,
-      business_name,
-      owner_name,
-      business_email,
-      business_phone,
-      address,
-      state,
-      business_type,
-      currency,
-      timezone,
-      status,
-      subscription_status,
-      subscription_plan,
-      billing_frequency,
-      razorpay_customer_id,
-      razorpay_subscription_id,
-      razorpay_order_id,
-      razorpay_plan_id,
-      razorpay_subscription_status,
-      last_payment_id,
-      last_payment_at,
-      cancel_at_period_end,
-      cancelled_at,
-      cancellation_reason,
-      trial_starts_at,
-      trial_ends_at,
-      subscription_starts_at,
-      subscription_ends_at,
-      created_at,
-      archived_at
-    FROM business_accounts
-    WHERE id = ${accountId}
-    LIMIT 1;
-  `;
-
-  if (accounts.length === 0) {
-    notFound();
-  }
-
-  const account = accounts[0];
-
-  // Fetch recent audit logs, stats, and subscription payments concurrently
-  const [auditLogs, stats, payments] = await Promise.all([
+  // Fetch account, audit logs, stats (indexed subqueries — no Cartesian join), and payments concurrently
+  const [accounts, auditLogs, stats, payments] = await Promise.all([
+    sql`
+      SELECT
+        id,
+        business_name,
+        owner_name,
+        business_email,
+        business_phone,
+        address,
+        state,
+        business_type,
+        currency,
+        timezone,
+        status,
+        subscription_status,
+        subscription_plan,
+        billing_frequency,
+        razorpay_customer_id,
+        razorpay_subscription_id,
+        razorpay_order_id,
+        razorpay_plan_id,
+        razorpay_subscription_status,
+        last_payment_id,
+        last_payment_at,
+        cancel_at_period_end,
+        cancelled_at,
+        cancellation_reason,
+        trial_starts_at,
+        trial_ends_at,
+        subscription_starts_at,
+        subscription_ends_at,
+        created_at,
+        archived_at
+      FROM business_accounts
+      WHERE id = ${accountId}
+      LIMIT 1;
+    `,
     sql`
       SELECT
         l.id,
@@ -73,16 +66,10 @@ export default async function AdminAccountDetailPage(props: AdminAccountDetailPa
     `,
     sql`
       SELECT
-        COUNT(b.id)::int as total_bills,
-        COALESCE(SUM(CASE WHEN b.status = 'COMPLETED' THEN b.grand_total ELSE 0 END), 0)::numeric as total_sales,
-        COUNT(DISTINCT c.id)::int as total_customers,
-        COUNT(DISTINCT i.id)::int as total_items
-      FROM business_accounts acc
-      LEFT JOIN bills b ON acc.id = b.account_id
-      LEFT JOIN customers c ON acc.id = c.account_id AND c.archived_at IS NULL
-      LEFT JOIN items i ON acc.id = i.account_id AND i.archived_at IS NULL
-      WHERE acc.id = ${accountId}
-      GROUP BY acc.id;
+        (SELECT COUNT(*)::int FROM bills WHERE account_id = ${accountId}) AS total_bills,
+        (SELECT COALESCE(SUM(grand_total), 0)::numeric FROM bills WHERE account_id = ${accountId} AND status = 'COMPLETED') AS total_sales,
+        (SELECT COUNT(*)::int FROM customers WHERE account_id = ${accountId} AND archived_at IS NULL) AS total_customers,
+        (SELECT COUNT(*)::int FROM items WHERE account_id = ${accountId} AND archived_at IS NULL) AS total_items;
     `,
     sql`
       SELECT
@@ -102,6 +89,12 @@ export default async function AdminAccountDetailPage(props: AdminAccountDetailPa
       LIMIT 10;
     `,
   ]);
+
+  if (accounts.length === 0) {
+    notFound();
+  }
+
+  const account = accounts[0];
 
   const accStats = stats[0] || {
     total_bills: 0,

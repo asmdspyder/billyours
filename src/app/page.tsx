@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { getCanonicalBaseUrl } from "@/lib/base-url";
 import { createPublicPageMetadata, DEFAULT_DESCRIPTION, DEFAULT_TITLE } from "@/lib/seo";
 import { getCurrentSession, SESSION_COOKIE_NAME } from "@/lib/session";
-import { SignedInRedirect } from "@/components/landing/signed-in-redirect";
 import {
   ArrowRight,
   CheckCircle2,
@@ -211,9 +211,9 @@ export default async function LandingPage(props: LandingPageProps) {
       ? resolvedSearchParams.home[0]
       : resolvedSearchParams.home;
     if (homeFlag !== "1") {
-      // Return HTTP 200 on "/" so PWA manifest `start_url` checks never fail with a 307 redirect,
-      // then navigate immediately into the workspace on mount.
-      return <SignedInRedirect href={appHref} />;
+      // Unauthenticated visitors and PWA manifest checks still get HTTP 200 on "/";
+      // signed-in users are redirected server-side in one hop without an intermediate loader page.
+      redirect(appHref);
     }
   }
 

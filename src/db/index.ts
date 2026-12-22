@@ -36,12 +36,25 @@ function sanitizeUrlForLogs(urlStr: string): string {
 
 function isPreExecutionConnectionError(err: any): boolean {
   const code = err?.cause?.code || err?.code || "";
-  // DNS lookup failure, connection refused, host unreachable, or TLS handshake setup failures
+  // DNS lookup failure, connection refused, host unreachable, or connect timeout before execution
   return (
     code === "ENOTFOUND" ||
     code === "ECONNREFUSED" ||
     code === "EHOSTUNREACH" ||
-    code === "EAI_AGAIN"
+    code === "EAI_AGAIN" ||
+    code === "UND_ERR_CONNECT_TIMEOUT"
+  );
+}
+
+function isTimeoutOrResetError(err: any): boolean {
+  const name = err?.name || "";
+  const code = err?.cause?.code || err?.code || "";
+  return (
+    name === "TimeoutError" ||
+    code === "ETIMEDOUT" ||
+    code === "ECONNRESET" ||
+    code === "UND_ERR_SOCKET" ||
+    code === "UND_ERR_HEADERS_TIMEOUT"
   );
 }
 
@@ -71,10 +84,16 @@ neonConfig.fetchFunction = async (url: any, options: any) => {
   let attempts = 0;
   const maxAttempts = 3;
   const isRead = isSafeIdempotentQuery(options?.body);
+  const perAttemptTimeoutMs = 8_000;
 
   while (attempts < maxAttempts) {
+    const timeoutSignal = AbortSignal.timeout(perAttemptTimeoutMs);
+    const signal = options?.signal
+      ? AbortSignal.any([options.signal, timeoutSignal])
+      : timeoutSignal;
+
     try {
-      const response = await originalFetch(url, options);
+      const response = await originalFetch(url, { ...options, signal });
 
       // Neon serverless compute cold-start wakeups produce transient 503 or 504 status
       // (This indicates proxy wake-up before SQL execution; safe to retry for all queries)
@@ -90,14 +109,20 @@ neonConfig.fetchFunction = async (url: any, options: any) => {
       // Never retry 4xx errors (client errors, validation failures, syntax errors)
       return response;
     } catch (err: any) {
+      // If caller aborted explicitly, propagate immediately without retry
+      if (options?.signal?.aborted) {
+        throw err;
+      }
+
       attempts++;
 
       // Distinguish pre-execution connection errors vs mid-flight uncertain execution outcomes
       const isPreExecution = isPreExecutionConnectionError(err);
+      const isRetryableRead = isRead && (isPreExecution || isTimeoutOrResetError(err) || err?.message === "fetch failed");
 
       // If it's a non-idempotent mutation and the failure is NOT a confirmed pre-execution error,
       // do not blindly retry to avoid duplicate write risks.
-      if (!isRead && !isPreExecution) {
+      if (!isRetryableRead && !isPreExecution) {
         const sanitized = sanitizeUrlForLogs(String(url));
         console.error(`[DB_MUTATION_UNCERTAIN] Non-idempotent write failed with uncertain outcome to ${sanitized}: ${err?.message || err}. Not retrying to prevent duplicate mutation.`);
         throw err;

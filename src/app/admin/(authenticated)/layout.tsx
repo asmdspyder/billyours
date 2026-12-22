@@ -1,3 +1,4 @@
+import { cache, Suspense } from "react";
 import { requirePlatformAdmin } from "@/lib/auth";
 import { sql } from "@/db";
 import Link from "next/link";
@@ -8,16 +9,29 @@ export const metadata = {
   title: "Platform Administration — BillYours",
 };
 
+const getOpenTicketCount = cache(async (): Promise<number> => {
+  const rows = await sql`
+    SELECT COUNT(*)::int AS count FROM support_tickets WHERE status <> 'RESOLVED';
+  `;
+  return Number(rows[0]?.count) || 0;
+});
+
+async function OpenTicketsBadge() {
+  const openTicketCount = await getOpenTicketCount();
+  if (openTicketCount <= 0) return null;
+  return (
+    <span className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+      {openTicketCount}
+    </span>
+  );
+}
+
 export default async function AuthenticatedAdminLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   const session = await requirePlatformAdmin();
-  const openTicketRows = await sql`
-    SELECT COUNT(*)::int AS count FROM support_tickets WHERE status <> 'RESOLVED';
-  `;
-  const openTicketCount = Number(openTicketRows[0]?.count) || 0;
 
   return (
     <div className="admin-shell min-h-screen bg-[#faf7f0] flex flex-col text-slate-900">
@@ -54,11 +68,9 @@ export default async function AuthenticatedAdminLayout({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:text-blue-700 hover:bg-blue-50 transition-colors"
             >
               <span>Issues &amp; Suggestions</span>
-              {openTicketCount > 0 && (
-                <span className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
-                  {openTicketCount}
-                </span>
-              )}
+              <Suspense fallback={null}>
+                <OpenTicketsBadge />
+              </Suspense>
             </Link>
             <Link
               href="/admin/accounts/new"
@@ -96,11 +108,9 @@ export default async function AuthenticatedAdminLayout({
         </Link>
         <Link href="/admin/tickets" className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md hover:bg-slate-100 text-slate-700 transition-colors">
           <span>Tickets</span>
-          {openTicketCount > 0 && (
-            <span className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
-              {openTicketCount}
-            </span>
-          )}
+          <Suspense fallback={null}>
+            <OpenTicketsBadge />
+          </Suspense>
         </Link>
         <Link href="/admin/accounts/new" className="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-bold transition-colors">
           + New
