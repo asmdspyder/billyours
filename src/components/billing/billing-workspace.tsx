@@ -50,6 +50,7 @@ import { AppSelect } from "@/components/ui/app-select";
 import { CategoryFilter } from "@/components/ui/category-filter";
 import { SubscriptionExpiredScreen } from "@/components/subscription/subscription-expired-screen";
 import { dispatchOpenWalkthrough } from "@/components/onboarding/app-walkthrough";
+import { isDeploymentSkewError, triggerSafeAutoReload } from "@/lib/deployment-skew";
 
 interface Item {
   id: string;
@@ -901,83 +902,90 @@ export function BillingWorkspace({
     }
 
     startTransition(async () => {
-      const pendingSync = inFlightSyncPromisesRef.current.get(targetSpaceId);
-      if (pendingSync) {
-        await pendingSync;
-      }
-
-      const res = await completeBillAction({
-        idempotencyKey: checkoutIdempotencyBySpaceRef.current[targetSpaceId] || undefined,
-        spaceId: targetSpaceId !== "default" ? targetSpaceId : undefined,
-        items: targetSpace.items.map((c) => ({
-          itemId: c.itemId,
-          name: c.name,
-          unitPrice: c.unitPrice,
-          quantity: c.quantity,
-          unitLabel: c.unitLabel,
-          hsnSacCode: c.hsnSacCode,
-          taxTreatment: c.taxTreatment,
-          gstRate: c.gstRate,
-          priceType: c.priceType,
-        })),
-        customerName: targetSpace.customerName.trim() || undefined,
-        customerPhone: targetSpace.customerPhone.trim() || undefined,
-        staffId: currentStaff?.id || undefined,
-        staffName: currentStaff?.name || undefined,
-        placeOfSupplyState: business.state || undefined,
-        discountType: targetSpace.discountType,
-        discountValue: Number(targetSpace.discountValue) || 0,
-        paymentStatus: "PAID",
-        paymentMethod: targetSpace.paymentMethod,
-      });
-
-      if (!res) {
-        return;
-      }
-
-      if (!res.success) {
-        if (
-          res.error?.toLowerCase().includes("expired") ||
-          res.error?.toLowerCase().includes("subscription") ||
-          res.error?.toLowerCase().includes("suspended")
-        ) {
-          setShowExpiredPopup(true);
-        } else {
-          setSubmitError(res.error || "Failed to complete bill. Please check values.");
+      try {
+        const pendingSync = inFlightSyncPromisesRef.current.get(targetSpaceId);
+        if (pendingSync) {
+          await pendingSync;
         }
-      } else if (res.billId) {
-        checkoutIdempotencyBySpaceRef.current[targetSpaceId] = null;
-        try {
-          sessionStorage.removeItem(storageKey);
-          localStorage.removeItem(DRAFT_STORAGE_KEY);
-        } catch {}
 
-        // Reset ONLY the completed space locally, keeping other spaces intact
-        hasLocalMutationRef.current = true;
-        const resetSpaces = latestSpacesRef.current.map((sp) =>
-          sp.id === targetSpaceId
-            ? {
-                ...sp,
-                items: [],
-                customerPhone: "",
-                customerName: "",
-                staffId: defaultStaffId,
-                discountType: null,
-                discountValue: "0",
-                paymentMethod: "CASH" as const,
-              }
-            : sp
-        );
-        try {
-          sessionStorage.setItem(
-            SPACES_MIRROR_STORAGE_KEY,
-            JSON.stringify({ updatedAt: Date.now(), spaces: resetSpaces })
+        const res = await completeBillAction({
+          idempotencyKey: checkoutIdempotencyBySpaceRef.current[targetSpaceId] || undefined,
+          spaceId: targetSpaceId !== "default" ? targetSpaceId : undefined,
+          items: targetSpace.items.map((c) => ({
+            itemId: c.itemId,
+            name: c.name,
+            unitPrice: c.unitPrice,
+            quantity: c.quantity,
+            unitLabel: c.unitLabel,
+            hsnSacCode: c.hsnSacCode,
+            taxTreatment: c.taxTreatment,
+            gstRate: c.gstRate,
+            priceType: c.priceType,
+          })),
+          customerName: targetSpace.customerName.trim() || undefined,
+          customerPhone: targetSpace.customerPhone.trim() || undefined,
+          staffId: currentStaff?.id || undefined,
+          staffName: currentStaff?.name || undefined,
+          placeOfSupplyState: business.state || undefined,
+          discountType: targetSpace.discountType,
+          discountValue: Number(targetSpace.discountValue) || 0,
+          paymentStatus: "PAID",
+          paymentMethod: targetSpace.paymentMethod,
+        });
+
+        if (!res) {
+          return;
+        }
+
+        if (!res.success) {
+          if (
+            res.error?.toLowerCase().includes("expired") ||
+            res.error?.toLowerCase().includes("subscription") ||
+            res.error?.toLowerCase().includes("suspended")
+          ) {
+            setShowExpiredPopup(true);
+          } else {
+            setSubmitError(res.error || "Failed to complete bill. Please check values.");
+          }
+        } else if (res.billId) {
+          checkoutIdempotencyBySpaceRef.current[targetSpaceId] = null;
+          try {
+            sessionStorage.removeItem(storageKey);
+            localStorage.removeItem(DRAFT_STORAGE_KEY);
+          } catch {}
+
+          // Reset ONLY the completed space locally, keeping other spaces intact
+          hasLocalMutationRef.current = true;
+          const resetSpaces = latestSpacesRef.current.map((sp) =>
+            sp.id === targetSpaceId
+              ? {
+                  ...sp,
+                  items: [],
+                  customerPhone: "",
+                  customerName: "",
+                  staffId: defaultStaffId,
+                  discountType: null,
+                  discountValue: "0",
+                  paymentMethod: "CASH" as const,
+                }
+              : sp
           );
-        } catch {}
-        setSpaces(resetSpaces);
-        setCashReceivedBySpace((prev) => ({ ...prev, [targetSpaceId]: "" }));
-        setExistingCustomerFoundBySpace((prev) => ({ ...prev, [targetSpaceId]: false }));
-        router.push(`/app/bills/${res.billId}${res.shareToken ? `?token=${res.shareToken}` : ""}`);
+          try {
+            sessionStorage.setItem(
+              SPACES_MIRROR_STORAGE_KEY,
+              JSON.stringify({ updatedAt: Date.now(), spaces: resetSpaces })
+            );
+          } catch {}
+          setSpaces(resetSpaces);
+          setCashReceivedBySpace((prev) => ({ ...prev, [targetSpaceId]: "" }));
+          setExistingCustomerFoundBySpace((prev) => ({ ...prev, [targetSpaceId]: false }));
+          router.push(`/app/bills/${res.billId}${res.shareToken ? `?token=${res.shareToken}` : ""}`);
+        }
+      } catch (err) {
+        if (isDeploymentSkewError(err) && triggerSafeAutoReload()) {
+          return;
+        }
+        setSubmitError("App updated or connection interrupted. Please refresh or tap Complete Bill again.");
       }
     });
   };

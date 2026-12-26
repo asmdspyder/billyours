@@ -8,6 +8,7 @@ import {
   SITE_NAME,
 } from "@/lib/seo";
 import { brandFont } from "@/components/landing/fonts";
+import { DeploymentUpdateGuard } from "@/components/deployment-update-guard";
 import { MobileKeyboardGuard } from "@/components/mobile-keyboard-guard";
 import "./globals.css";
 
@@ -106,6 +107,7 @@ export default function RootLayout({
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
       </head>
       <body className={`${brandFont.variable} min-h-[100dvh] bg-slate-50 text-slate-900 antialiased`}>
+        <DeploymentUpdateGuard />
         <MobileKeyboardGuard />
         {children}
       </body>

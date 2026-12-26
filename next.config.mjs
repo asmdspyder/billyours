@@ -1,8 +1,22 @@
+import crypto from "crypto";
+
 /** @type {import('next').NextConfig} */
+if (!process.env.__BILLYOURS_BUILD_ID) {
+  process.env.__BILLYOURS_BUILD_ID =
+    process.env.VERCEL_DEPLOYMENT_ID ||
+    process.env.VERCEL_GIT_COMMIT_SHA ||
+    process.env.NEXT_PUBLIC_APP_BUILD_ID ||
+    crypto.randomUUID();
+}
+const BUILD_ID = process.env.__BILLYOURS_BUILD_ID;
+
 const nextConfig = {
   distDir: process.env.BILLYOURS_NEXT_DIST_DIR || ".next",
   reactStrictMode: true,
   poweredByHeader: false,
+  env: {
+    NEXT_PUBLIC_APP_BUILD_ID: BUILD_ID,
+  },
   async headers() {
     return [
       {
