@@ -13,7 +13,9 @@ import {
 import { signupAction } from "@/actions/auth-actions";
 import { AppLoader } from "@/components/ui/app-loader";
 import { AppSelect } from "@/components/ui/app-select";
+import { INDIAN_STATES } from "@/lib/billing-calculations";
 import { normalizeAndValidateEmail } from "@/lib/email-validation";
+import { normalizePhone } from "@/lib/phone-utils";
 
 type SignupPlanChoice = "TRIAL" | "MONTHLY" | "YEARLY";
 
@@ -25,6 +27,8 @@ export function SignupForm({ initialPlan = "TRIAL" }: SignupFormProps) {
   const [selectedPlan, setSelectedPlan] = useState<SignupPlanChoice>(initialPlan);
   const [email, setEmail] = useState("");
   const [emailTouched, setEmailTouched] = useState(false);
+  const [phone, setPhone] = useState("");
+  const [phoneTouched, setPhoneTouched] = useState(false);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -34,6 +38,10 @@ export function SignupForm({ initialPlan = "TRIAL" }: SignupFormProps) {
 
   const emailCheck = normalizeAndValidateEmail(email);
   const showEmailError = emailTouched && email.trim().length > 0 && !emailCheck.valid;
+  const normalizedPhone = normalizePhone(phone);
+  const phoneDigits = normalizedPhone ? normalizedPhone.replace(/\D/g, "") : "";
+  const isPhoneValid = Boolean(normalizedPhone && /^[1-9]\d{9,14}$/.test(phoneDigits));
+  const showPhoneError = phoneTouched && phone.trim().length > 0 && !isPhoneValid;
   const passwordsEntered = password.length > 0 && confirmPassword.length > 0;
   const passwordsMismatch = passwordsEntered && password !== confirmPassword;
   const passwordsMatch = passwordsEntered && password.length >= 6 && password === confirmPassword;
@@ -42,10 +50,16 @@ export function SignupForm({ initialPlan = "TRIAL" }: SignupFormProps) {
     e.preventDefault();
     setErrorMsg(null);
     setEmailTouched(true);
+    setPhoneTouched(true);
 
     const validatedEmail = normalizeAndValidateEmail(email);
     if (!validatedEmail.valid) {
       setErrorMsg(validatedEmail.error || "Please enter a valid email address.");
+      return;
+    }
+
+    if (!phone.trim() || !isPhoneValid || !normalizedPhone) {
+      setErrorMsg("Please enter a valid 10-digit phone number.");
       return;
     }
 
@@ -63,6 +77,7 @@ export function SignupForm({ initialPlan = "TRIAL" }: SignupFormProps) {
     const formData = new FormData(form);
     formData.set("selectedPlan", selectedPlan);
     formData.set("email", validatedEmail.email);
+    formData.set("phone", normalizedPhone);
 
     startTransition(async () => {
       const res = await signupAction(null, formData);
@@ -220,15 +235,30 @@ export function SignupForm({ initialPlan = "TRIAL" }: SignupFormProps) {
 
           <div className="space-y-1.5">
             <label htmlFor="signup-phone" className="block text-sm font-semibold text-slate-700">
-              Phone Number <span className="font-normal text-slate-400">(optional)</span>
+              Phone Number *
             </label>
             <input
               id="signup-phone"
               type="tel"
               name="phone"
+              required
+              autoComplete="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              onBlur={() => setPhoneTouched(true)}
+              aria-invalid={showPhoneError ? "true" : undefined}
               placeholder="+91 98765 43210"
-              className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
+              className={`w-full px-4 py-3 bg-slate-50 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:bg-white transition-all ${
+                showPhoneError
+                  ? "border-red-400 focus:ring-red-500"
+                  : "border-slate-200 focus:ring-blue-500"
+              }`}
             />
+            {showPhoneError && (
+              <p className="text-xs text-red-600 font-medium">
+                Please enter a valid 10-digit phone number.
+              </p>
+            )}
           </div>
         </div>
 
@@ -306,24 +336,40 @@ export function SignupForm({ initialPlan = "TRIAL" }: SignupFormProps) {
           </div>
         </div>
 
-        <div className="space-y-1.5">
-          <label htmlFor="signup-business-type" className="block text-sm font-semibold text-slate-700">
-            Business Type
-          </label>
-          <AppSelect
-            id="signup-business-type"
-            name="businessType"
-            defaultValue="retail"
-            ariaLabel="Business Type"
-            options={[
-              { value: "retail", label: "Retail Shop / Grocery" },
-              { value: "restaurant", label: "Restaurant / Cafe / Food" },
-              { value: "salon", label: "Salon / Spa / Beauty" },
-              { value: "service", label: "Services / Repairs / Tailoring" },
-              { value: "other", label: "Other Business" },
-            ]}
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all cursor-pointer"
-          />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label htmlFor="signup-business-type" className="block text-sm font-semibold text-slate-700">
+              Business Type
+            </label>
+            <AppSelect
+              id="signup-business-type"
+              name="businessType"
+              defaultValue="retail"
+              ariaLabel="Business Type"
+              options={[
+                { value: "retail", label: "Retail Shop / Grocery" },
+                { value: "restaurant", label: "Restaurant / Cafe / Food" },
+                { value: "salon", label: "Salon / Spa / Beauty" },
+                { value: "service", label: "Services / Repairs / Tailoring" },
+                { value: "other", label: "Other Business" },
+              ]}
+              className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all cursor-pointer"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="signup-state" className="block text-sm font-semibold text-slate-700">
+              State *
+            </label>
+            <AppSelect
+              id="signup-state"
+              name="state"
+              defaultValue="Karnataka"
+              ariaLabel="State"
+              options={INDIAN_STATES.map((st) => ({ value: st, label: st }))}
+              className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all cursor-pointer"
+            />
+          </div>
         </div>
 
         <button

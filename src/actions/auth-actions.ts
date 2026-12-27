@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { sql } from "@/db";
 import { createSession, clearSession, getCurrentSession } from "@/lib/session";
+import { INDIAN_STATES } from "@/lib/billing-calculations";
 import { normalizePhone } from "@/lib/phone-utils";
 import { normalizeAndValidateEmail } from "@/lib/email-validation";
 import { sendEmail, sendEmailSafe } from "@/lib/mail";
@@ -136,11 +137,12 @@ export async function signupAction(
   const password = formData.get("password") as string;
   const confirmPassword = formData.get("confirmPassword") as string;
   const businessType = (formData.get("businessType") as string)?.trim() || "retail";
-  const businessPhone = (formData.get("phone") as string)?.trim();
+  const rawPhone = (formData.get("phone") as string)?.trim() || "";
+  const rawState = (formData.get("state") as string)?.trim() || "Karnataka";
   const rawPlan = (formData.get("selectedPlan") as string)?.trim().toUpperCase();
   const selectedPlan = rawPlan === "MONTHLY" || rawPlan === "YEARLY" ? rawPlan : "TRIAL";
 
-  if (!businessName || !ownerName || !rawEmail.trim() || !password || !confirmPassword) {
+  if (!businessName || !ownerName || !rawEmail.trim() || !rawPhone || !password || !confirmPassword) {
     return { success: false, error: "Please fill in all required fields." };
   }
 
@@ -149,6 +151,17 @@ export async function signupAction(
     return { success: false, error: emailCheck.error || "Please enter a valid email address." };
   }
   const email = emailCheck.email;
+
+  const normalizedPhone = normalizePhone(rawPhone);
+  const phoneDigits = normalizedPhone ? normalizedPhone.replace(/\D/g, "") : "";
+  if (!normalizedPhone || !/^[1-9]\d{9,14}$/.test(phoneDigits)) {
+    return { success: false, error: "Please enter a valid 10-digit phone number." };
+  }
+
+  if (!INDIAN_STATES.includes(rawState as (typeof INDIAN_STATES)[number])) {
+    return { success: false, error: "Please select a valid state." };
+  }
+  const businessState = rawState;
 
   if (password.length < 6) {
     return { success: false, error: "Password must be at least 6 characters." };
@@ -188,14 +201,14 @@ export async function signupAction(
       `,
       sql`
         INSERT INTO business_accounts (
-          id, business_name, owner_name, business_type, business_email, business_phone,
+          id, business_name, owner_name, business_type, business_email, business_phone, state,
           currency, timezone, invoice_prefix, receipt_preference, default_tax_rate,
           default_tax_label, status, subscription_status, trial_starts_at, trial_ends_at,
           created_at, updated_at
         )
         VALUES (
           ${accountId}, ${businessName}, ${ownerName}, ${businessType}, ${email},
-          ${businessPhone || null}, 'INR', 'Asia/Kolkata', 'BY', 'thermal', '0.00',
+          ${normalizedPhone}, ${businessState}, 'INR', 'Asia/Kolkata', 'BY', 'thermal', '0.00',
           'GST', 'ACTIVE', 'TRIAL', NOW(), ${trialEnds.toISOString()}, NOW(), NOW()
         );
       `,
@@ -212,7 +225,7 @@ export async function signupAction(
           id, account_id, name, email, phone, is_active, is_default, created_at, updated_at
         )
         VALUES (
-          ${staffId}, ${accountId}, ${ownerName}, ${email}, ${businessPhone || null}, true, true, NOW(), NOW()
+          ${staffId}, ${accountId}, ${ownerName}, ${email}, ${normalizedPhone}, true, true, NOW(), NOW()
         );
       `,
       sql`
