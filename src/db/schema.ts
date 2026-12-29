@@ -51,8 +51,8 @@ export const businessAccounts = pgTable(
     pan: varchar("pan", { length: 20 }),
     fssai: varchar("fssai", { length: 50 }),
     website: varchar("website", { length: 255 }),
-    facebook: varchar("facebook", { length: 100 }),
-    instagram: varchar("instagram", { length: 100 }),
+    facebook: varchar("facebook", { length: 500 }),
+    instagram: varchar("instagram", { length: 500 }),
     googleReviewLink: varchar("google_review_link", { length: 500 }),
     status: varchar("status", { length: 50 }).notNull().default("ACTIVE"), // 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED'
     subscriptionStatus: varchar("subscription_status", { length: 50 }).notNull().default("TRIAL"), // 'TRIAL' | 'ACTIVE' | 'EXPIRED'

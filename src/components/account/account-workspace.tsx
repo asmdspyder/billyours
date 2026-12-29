@@ -627,9 +627,12 @@ export function AccountWorkspace({
                     type="text"
                     name="instagram"
                     defaultValue={account.instagram || ""}
-                    placeholder="@yourshop"
+                    placeholder="@yourshop or instagram.com/yourshop"
                     className="w-full px-3 py-2 text-sm"
                   />
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    Paste @username or full link — clickable on WhatsApp bills, shown as @handle on print.
+                  </p>
                 </div>
 
                 <div>
@@ -640,9 +643,12 @@ export function AccountWorkspace({
                     type="text"
                     name="facebook"
                     defaultValue={account.facebook || ""}
-                    placeholder="@yourshop"
+                    placeholder="@yourshop or facebook.com/yourshop"
                     className="w-full px-3 py-2 text-sm"
                   />
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    Paste @username or full page URL — clickable on WhatsApp bills, shown cleanly on print.
+                  </p>
                 </div>
 
                 <div>
@@ -650,10 +656,10 @@ export function AccountWorkspace({
                     Google Review Link (optional)
                   </label>
                   <input
-                    type="url"
+                    type="text"
                     name="googleReviewLink"
                     defaultValue={account.googleReviewLink || ""}
-                    placeholder="https://g.page/..."
+                    placeholder="https://g.page/r/... or Google Maps link"
                     className="w-full px-3 py-2 text-sm"
                   />
                 </div>

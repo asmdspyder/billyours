@@ -35,9 +35,9 @@ async function queryWithRetry(fn, retries = 3) {
 }
 
 test("Business Branding Fields: Persistence and Retrieval", async () => {
-  // 1. Get active account
+  // 1. Get active account and snapshot original branding fields
   const accounts = await queryWithRetry(() => sql`
-    SELECT id, business_name
+    SELECT id, business_name, fssai, website, facebook, instagram
     FROM business_accounts
     WHERE status = 'ACTIVE' AND (id = 'acc_demo_sharma' OR id NOT LIKE 'acc_%_%')
     ORDER BY created_at ASC
@@ -45,32 +45,45 @@ test("Business Branding Fields: Persistence and Retrieval", async () => {
   `);
   assert.ok(accounts.length > 0, "Active account found");
   const accountId = accounts[0].id;
+  const original = accounts[0];
 
-  // 2. Update branding fields
+  // 2. Update branding fields and restore original values afterward
   const testFssai = "11223344556677";
   const testWebsite = "www.chaibites.in";
   const testFacebook = "@chaibites";
   const testInstagram = "@chaibites.official";
 
-  await sql`
-    UPDATE business_accounts
-    SET
-      fssai = ${testFssai},
-      website = ${testWebsite},
-      facebook = ${testFacebook},
-      instagram = ${testInstagram}
-    WHERE id = ${accountId};
-  `;
+  try {
+    await sql`
+      UPDATE business_accounts
+      SET
+        fssai = ${testFssai},
+        website = ${testWebsite},
+        facebook = ${testFacebook},
+        instagram = ${testInstagram}
+      WHERE id = ${accountId};
+    `;
 
-  // 3. Query back and verify
-  const updated = await sql`
-    SELECT id, business_name, fssai, website, facebook, instagram, gstin, business_phone, business_email
-    FROM business_accounts
-    WHERE id = ${accountId};
-  `;
+    // 3. Query back and verify
+    const updated = await sql`
+      SELECT id, business_name, fssai, website, facebook, instagram, gstin, business_phone, business_email
+      FROM business_accounts
+      WHERE id = ${accountId};
+    `;
 
-  assert.equal(updated[0].fssai, testFssai);
-  assert.equal(updated[0].website, testWebsite);
-  assert.equal(updated[0].facebook, testFacebook);
-  assert.equal(updated[0].instagram, testInstagram);
+    assert.equal(updated[0].fssai, testFssai);
+    assert.equal(updated[0].website, testWebsite);
+    assert.equal(updated[0].facebook, testFacebook);
+    assert.equal(updated[0].instagram, testInstagram);
+  } finally {
+    await sql`
+      UPDATE business_accounts
+      SET
+        fssai = ${original.fssai},
+        website = ${original.website},
+        facebook = ${original.facebook},
+        instagram = ${original.instagram}
+      WHERE id = ${accountId};
+    `;
+  }
 });

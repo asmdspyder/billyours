@@ -271,30 +271,34 @@ export function SettingsForm({ account, user }: SettingsFormProps) {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Facebook Account Name
+                Facebook Account / Link
               </label>
               <input
                 type="text"
                 name="facebook"
                 defaultValue={account.facebook || ""}
-                placeholder="Enter Facebook profile or page"
+                placeholder="@yourshop or facebook.com/yourshop"
                 className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
-              <p className="text-[11px] text-slate-400 mt-1">Printed on bill if provided</p>
+              <p className="text-[11px] text-slate-400 mt-1">
+                Clickable on WhatsApp bill; shown cleanly without https:// on print.
+              </p>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Instagram Account Name
+                Instagram Account / Link
               </label>
               <input
                 type="text"
                 name="instagram"
                 defaultValue={account.instagram || ""}
-                placeholder="Enter Instagram profile"
+                placeholder="@yourshop or instagram.com/yourshop"
                 className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
-              <p className="text-[11px] text-slate-400 mt-1">Printed on bill if provided</p>
+              <p className="text-[11px] text-slate-400 mt-1">
+                Clickable on WhatsApp bill; shown as @handle on print.
+              </p>
             </div>
 
             <div className="md:col-span-2">
@@ -302,14 +306,14 @@ export function SettingsForm({ account, user }: SettingsFormProps) {
                 Google Review Link
               </label>
               <input
-                type="url"
+                type="text"
                 name="googleReviewLink"
                 defaultValue={account.googleReviewLink || ""}
-                placeholder="Enter Google review URL"
+                placeholder="https://g.page/r/... or Google Maps link"
                 className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
               <p className="text-[11px] text-slate-400 mt-1">
-                Included in WhatsApp bill messages to request customer reviews.
+                Included in WhatsApp bill messages and digital receipts to request customer reviews.
               </p>
             </div>
           </div>

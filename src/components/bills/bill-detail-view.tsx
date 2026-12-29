@@ -25,6 +25,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { getBillShareUrl } from "@/lib/base-url";
+import { resolveSocialLink, resolveWebsiteLink } from "@/lib/social-links";
 import { cancelBillAction, emailBillReceiptAction } from "@/actions/billing-actions";
 import { WhatsAppBillShare } from "@/components/bills/whatsapp-bill-share";
 import { AppFeedbackDialog } from "@/components/ui/app-feedback-dialog";
@@ -254,6 +255,11 @@ export function BillDetailView({
   const hasItemLevelGst = items.some(
     (it) => it.gstRate !== null && it.gstRate !== undefined
   );
+  const telDigits = business.businessPhone?.replace(/[^\d+]/g, "") || "";
+  const telHref = telDigits ? `tel:${telDigits}` : null;
+  const websiteLink = resolveWebsiteLink(business.website);
+  const instagramLink = resolveSocialLink("instagram", business.instagram);
+  const facebookLink = resolveSocialLink("facebook", business.facebook);
 
   // Group items by GST Rate for the Consolidated GST Summary Table
   const gstSummaryGroups = useMemo(() => {
@@ -442,13 +448,41 @@ export function BillDetailView({
               <p className="text-[11px] font-medium text-slate-700">FSSAI Lic: {business.fssai}</p>
             )}
             {business.businessPhone && (
-              <p className="text-[11px] text-slate-600">Tel: {business.businessPhone}</p>
+              <p className="text-[11px] text-slate-600">
+                Tel:{" "}
+                {telHref ? (
+                  <a href={telHref} className="hover:underline print:no-underline">
+                    {business.businessPhone}
+                  </a>
+                ) : (
+                  business.businessPhone
+                )}
+              </p>
             )}
             {business.businessEmail && (
-              <p className="text-[11px] text-slate-600">Email: {business.businessEmail}</p>
+              <p className="text-[11px] text-slate-600">
+                Email:{" "}
+                <a href={`mailto:${business.businessEmail}`} className="hover:underline print:no-underline">
+                  {business.businessEmail}
+                </a>
+              </p>
             )}
-            {business.website && (
-              <p className="text-[11px] text-slate-600">Web: {business.website}</p>
+            {websiteLink && (
+              <p className="text-[11px] text-slate-600">
+                Web:{" "}
+                {websiteLink.href ? (
+                  <a
+                    href={websiteLink.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:underline print:no-underline"
+                  >
+                    {websiteLink.display}
+                  </a>
+                ) : (
+                  websiteLink.display
+                )}
+              </p>
             )}
             {isComposition ? (
               <div className="py-1 px-2 my-1 bg-slate-100 text-[10px] font-bold uppercase rounded">
@@ -576,20 +610,42 @@ export function BillDetailView({
 
           {/* Footer */}
           <div className="text-center pt-3 text-[10px] text-slate-500 space-y-1">
-            {(business.instagram || business.facebook) && (
+            {(instagramLink || facebookLink) && (
               <div className="flex items-center justify-center gap-3 font-semibold text-slate-700 text-[10px] pb-1 flex-wrap">
-                {business.instagram && (
-                  <span className="inline-flex items-center gap-1">
-                    <InstagramLogo className="w-3.5 h-3.5 text-pink-600 shrink-0" />
-                    <span>{business.instagram}</span>
-                  </span>
-                )}
-                {business.facebook && (
-                  <span className="inline-flex items-center gap-1">
-                    <FacebookLogo className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                    <span>{business.facebook}</span>
-                  </span>
-                )}
+                {instagramLink &&
+                  (instagramLink.href ? (
+                    <a
+                      href={instagramLink.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 hover:text-pink-600 hover:underline print:no-underline print:text-slate-900"
+                    >
+                      <InstagramLogo className="w-3.5 h-3.5 text-pink-600 shrink-0" />
+                      <span>{instagramLink.display}</span>
+                    </a>
+                  ) : (
+                    <span className="inline-flex items-center gap-1">
+                      <InstagramLogo className="w-3.5 h-3.5 text-pink-600 shrink-0" />
+                      <span>{instagramLink.display}</span>
+                    </span>
+                  ))}
+                {facebookLink &&
+                  (facebookLink.href ? (
+                    <a
+                      href={facebookLink.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 hover:text-blue-600 hover:underline print:no-underline print:text-slate-900"
+                    >
+                      <FacebookLogo className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <span>{facebookLink.display}</span>
+                    </a>
+                  ) : (
+                    <span className="inline-flex items-center gap-1">
+                      <FacebookLogo className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <span>{facebookLink.display}</span>
+                    </span>
+                  ))}
               </div>
             )}
             <p>Thank you for your visit!</p>
@@ -620,13 +676,41 @@ export function BillDetailView({
                 </p>
               )}
               {business.businessPhone && (
-                <p className="text-xs text-slate-500 mt-0.5">Phone: {business.businessPhone}</p>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Phone:{" "}
+                  {telHref ? (
+                    <a href={telHref} className="hover:underline print:no-underline">
+                      {business.businessPhone}
+                    </a>
+                  ) : (
+                    business.businessPhone
+                  )}
+                </p>
               )}
               {business.businessEmail && (
-                <p className="text-xs text-slate-500">Email: {business.businessEmail}</p>
+                <p className="text-xs text-slate-500">
+                  Email:{" "}
+                  <a href={`mailto:${business.businessEmail}`} className="hover:underline print:no-underline">
+                    {business.businessEmail}
+                  </a>
+                </p>
               )}
-              {business.website && (
-                <p className="text-xs text-slate-500">Web: {business.website}</p>
+              {websiteLink && (
+                <p className="text-xs text-slate-500">
+                  Web:{" "}
+                  {websiteLink.href ? (
+                    <a
+                      href={websiteLink.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hover:underline print:no-underline"
+                    >
+                      {websiteLink.display}
+                    </a>
+                  ) : (
+                    websiteLink.display
+                  )}
+                </p>
               )}
             </div>
 
@@ -863,26 +947,59 @@ export function BillDetailView({
           )}
 
           {/* Social and Website Footer for A4 */}
-          {(business.website || business.facebook || business.instagram) && (
+          {(websiteLink || facebookLink || instagramLink) && (
             <div className="pt-4 pb-2 border-t border-slate-100 flex items-center justify-center gap-6 flex-wrap text-xs text-slate-700 font-semibold">
-              {business.website && (
-                <span className="flex items-center gap-1.5">
-                  <Globe className="w-4 h-4 text-blue-600 shrink-0" />
-                  {business.website}
-                </span>
-              )}
-              {business.instagram && (
-                <span className="flex items-center gap-1.5">
-                  <InstagramLogo className="w-4 h-4 text-pink-600 shrink-0" />
-                  {business.instagram}
-                </span>
-              )}
-              {business.facebook && (
-                <span className="flex items-center gap-1.5">
-                  <FacebookLogo className="w-4 h-4 text-blue-700 shrink-0" />
-                  {business.facebook}
-                </span>
-              )}
+              {websiteLink &&
+                (websiteLink.href ? (
+                  <a
+                    href={websiteLink.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-1.5 hover:text-blue-600 hover:underline print:no-underline print:text-slate-900"
+                  >
+                    <Globe className="w-4 h-4 text-blue-600 shrink-0" />
+                    <span>{websiteLink.display}</span>
+                  </a>
+                ) : (
+                  <span className="flex items-center gap-1.5">
+                    <Globe className="w-4 h-4 text-blue-600 shrink-0" />
+                    <span>{websiteLink.display}</span>
+                  </span>
+                ))}
+              {instagramLink &&
+                (instagramLink.href ? (
+                  <a
+                    href={instagramLink.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-1.5 hover:text-pink-600 hover:underline print:no-underline print:text-slate-900"
+                  >
+                    <InstagramLogo className="w-4 h-4 text-pink-600 shrink-0" />
+                    <span>{instagramLink.display}</span>
+                  </a>
+                ) : (
+                  <span className="flex items-center gap-1.5">
+                    <InstagramLogo className="w-4 h-4 text-pink-600 shrink-0" />
+                    <span>{instagramLink.display}</span>
+                  </span>
+                ))}
+              {facebookLink &&
+                (facebookLink.href ? (
+                  <a
+                    href={facebookLink.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-1.5 hover:text-blue-700 hover:underline print:no-underline print:text-slate-900"
+                  >
+                    <FacebookLogo className="w-4 h-4 text-blue-700 shrink-0" />
+                    <span>{facebookLink.display}</span>
+                  </a>
+                ) : (
+                  <span className="flex items-center gap-1.5">
+                    <FacebookLogo className="w-4 h-4 text-blue-700 shrink-0" />
+                    <span>{facebookLink.display}</span>
+                  </span>
+                ))}
             </div>
           )}
 

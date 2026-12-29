@@ -1,9 +1,11 @@
 import { notFound } from "next/navigation";
 import { getBillByShareToken } from "@/lib/share-link";
-import { ReceiptText, CheckCircle2, Star, ExternalLink } from "lucide-react";
+import { ReceiptText, CheckCircle2, Star, ExternalLink, MessageCircle } from "lucide-react";
 import { PrintReceiptButton } from "@/components/bills/print-receipt-button";
 import type { Metadata } from "next";
 import { AppTypography } from "@/components/app-typography";
+import { getWhatsAppNumber } from "@/lib/phone-utils";
+import { normalizeExternalUrl, resolveSocialLink, resolveWebsiteLink } from "@/lib/social-links";
 
 function InstagramLogo({ className = "w-3.5 h-3.5" }: { className?: string }) {
   return (
@@ -88,6 +90,19 @@ export default async function PublicBillPage(props: PublicBillPageProps) {
   const grandTotal = Number(bill.grand_total || 0);
   const isInterState = Boolean(bill.is_inter_state);
 
+  const telDigits = bill.business_phone?.replace(/[^\d+]/g, "") || "";
+  const telHref = telDigits ? `tel:${telDigits}` : null;
+  const whatsappNumber = getWhatsAppNumber(bill.business_phone);
+  const whatsappHref = whatsappNumber
+    ? `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(
+        `Hi ${bill.business_name || ""}, regarding Bill #${bill.bill_number}`
+      )}`
+    : null;
+  const websiteLink = resolveWebsiteLink(bill.business_website);
+  const googleReviewHref = normalizeExternalUrl(bill.business_google_review_link);
+  const instagramLink = resolveSocialLink("instagram", bill.business_instagram);
+  const facebookLink = resolveSocialLink("facebook", bill.business_facebook);
+
   return (
     <AppTypography>
       <div className="min-h-screen bg-[#faf7f0] py-6 px-4 flex flex-col items-center justify-center">
@@ -116,13 +131,41 @@ export default async function PublicBillPage(props: PublicBillPageProps) {
             </p>
           )}
           {bill.business_phone && (
-            <p className="text-xs text-blue-100">Tel: {bill.business_phone}</p>
+            <p className="text-xs text-blue-100">
+              Tel:{" "}
+              {telHref ? (
+                <a href={telHref} className="hover:underline print:no-underline">
+                  {bill.business_phone}
+                </a>
+              ) : (
+                bill.business_phone
+              )}
+            </p>
           )}
           {bill.business_email && (
-            <p className="text-xs text-blue-100">Email: {bill.business_email}</p>
+            <p className="text-xs text-blue-100">
+              Email:{" "}
+              <a href={`mailto:${bill.business_email}`} className="hover:underline print:no-underline">
+                {bill.business_email}
+              </a>
+            </p>
           )}
-          {bill.business_website && (
-            <p className="text-xs text-blue-100">Web: {bill.business_website}</p>
+          {websiteLink && (
+            <p className="text-xs text-blue-100">
+              Web:{" "}
+              {websiteLink.href ? (
+                <a
+                  href={websiteLink.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:underline print:no-underline"
+                >
+                  {websiteLink.display}
+                </a>
+              ) : (
+                websiteLink.display
+              )}
+            </p>
           )}
         </div>
 
@@ -238,7 +281,7 @@ export default async function PublicBillPage(props: PublicBillPageProps) {
         </div>
 
         {/* Google Review Prompt (if configured) */}
-        {bill.business_google_review_link && (
+        {googleReviewHref && (
           <div className="p-4 bg-amber-50/70 border-t border-amber-200/60 no-print">
             <div className="text-center space-y-2">
               <div className="flex items-center justify-center gap-1 text-amber-500">
@@ -250,7 +293,7 @@ export default async function PublicBillPage(props: PublicBillPageProps) {
                 Loved our service? Please rate us on Google!
               </p>
               <a
-                href={bill.business_google_review_link}
+                href={googleReviewHref}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
@@ -269,19 +312,52 @@ export default async function PublicBillPage(props: PublicBillPageProps) {
 
         {/* Footer with vector logos */}
         <div className="p-3 bg-slate-50 text-center text-[10px] text-slate-500 border-t border-slate-100 space-y-1.5">
-          {(bill.business_instagram || bill.business_facebook) && (
+          {(instagramLink || facebookLink || whatsappHref) && (
             <div className="flex items-center justify-center gap-3 font-semibold text-slate-700 flex-wrap">
-              {bill.business_instagram && (
-                <span className="inline-flex items-center gap-1">
-                  <InstagramLogo className="w-3.5 h-3.5 text-pink-600 shrink-0" />
-                  <span>{bill.business_instagram}</span>
-                </span>
-              )}
-              {bill.business_facebook && (
-                <span className="inline-flex items-center gap-1">
-                  <FacebookLogo className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                  <span>{bill.business_facebook}</span>
-                </span>
+              {instagramLink &&
+                (instagramLink.href ? (
+                  <a
+                    href={instagramLink.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-slate-700 hover:text-pink-600 hover:underline underline-offset-2 print:no-underline print:text-slate-900"
+                  >
+                    <InstagramLogo className="w-3.5 h-3.5 text-pink-600 shrink-0" />
+                    <span>{instagramLink.display}</span>
+                  </a>
+                ) : (
+                  <span className="inline-flex items-center gap-1">
+                    <InstagramLogo className="w-3.5 h-3.5 text-pink-600 shrink-0" />
+                    <span>{instagramLink.display}</span>
+                  </span>
+                ))}
+              {facebookLink &&
+                (facebookLink.href ? (
+                  <a
+                    href={facebookLink.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-slate-700 hover:text-blue-600 hover:underline underline-offset-2 print:no-underline print:text-slate-900"
+                  >
+                    <FacebookLogo className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>{facebookLink.display}</span>
+                  </a>
+                ) : (
+                  <span className="inline-flex items-center gap-1">
+                    <FacebookLogo className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>{facebookLink.display}</span>
+                  </span>
+                ))}
+              {whatsappHref && (
+                <a
+                  href={whatsappHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="no-print inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors"
+                >
+                  <MessageCircle className="w-3 h-3 text-emerald-600 shrink-0" />
+                  <span>WhatsApp</span>
+                </a>
               )}
             </div>
           )}
