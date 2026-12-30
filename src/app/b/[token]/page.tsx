@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { notFound } from "next/navigation";
 import { getBillByShareToken } from "@/lib/share-link";
 import { ReceiptText, CheckCircle2, Star, ExternalLink, MessageCircle } from "lucide-react";
@@ -39,14 +40,55 @@ function FacebookLogo({ className = "w-3.5 h-3.5" }: { className?: string }) {
   );
 }
 
+const getCachedBillByShareToken = cache(getBillByShareToken);
+
 interface PublicBillPageProps {
   params: Promise<{ token: string }>;
   searchParams: Promise<{ t?: string }>;
 }
 
-export async function generateMetadata(): Promise<Metadata> {
+export async function generateMetadata(props: PublicBillPageProps): Promise<Metadata> {
+  const [params, searchParams] = await Promise.all([props.params, props.searchParams]);
+  const token = searchParams.t || params?.token;
+
+  if (!token) {
+    return {
+      title: "Bill Receipt",
+      robots: { index: false, follow: false },
+    };
+  }
+
+  const result = await getCachedBillByShareToken(token);
+  if (!result || !result.bill || (searchParams.t && result.bill.bill_number !== params.token)) {
+    return {
+      title: "Bill Receipt",
+      robots: { index: false, follow: false },
+    };
+  }
+
+  const { bill } = result;
+  const businessName = bill.business_name || "Digital Receipt";
+  const grandTotal = Number(bill.grand_total || 0).toFixed(2);
+  const title = `${businessName} — Bill #${bill.bill_number}`;
+  const description = `Total: ₹${grandTotal} • ${bill.payment_status || "PAID"} (${bill.payment_method || "CASH"})`;
+
   return {
-    title: "Bill Receipt — BillYours",
+    title,
+    description,
+    openGraph: {
+      title,
+      description,
+      siteName: businessName,
+      type: "website",
+      locale: "en_IN",
+      images: [],
+    },
+    twitter: {
+      card: "summary",
+      title,
+      description,
+      images: [],
+    },
     robots: {
       index: false,
       follow: false,
@@ -62,7 +104,7 @@ export default async function PublicBillPage(props: PublicBillPageProps) {
     notFound();
   }
 
-  const result = await getBillByShareToken(token);
+  const result = await getCachedBillByShareToken(token);
   if (!result || !result.bill) {
     notFound();
   }

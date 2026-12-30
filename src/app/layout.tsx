@@ -1,12 +1,6 @@
 import type { Metadata, Viewport } from "next";
-import { CANONICAL_SITE_URL, getCanonicalBaseUrl } from "@/lib/base-url";
-import {
-  DEFAULT_DESCRIPTION,
-  DEFAULT_OG_IMAGE,
-  DEFAULT_TITLE,
-  DEFAULT_TWITTER_IMAGE,
-  SITE_NAME,
-} from "@/lib/seo";
+import { getCanonicalBaseUrl } from "@/lib/base-url";
+import { DEFAULT_DESCRIPTION, DEFAULT_TITLE, SITE_NAME } from "@/lib/seo";
 import { brandFont } from "@/components/landing/fonts";
 import { DeploymentUpdateGuard } from "@/components/deployment-update-guard";
 import { MobileKeyboardGuard } from "@/components/mobile-keyboard-guard";
@@ -43,7 +37,7 @@ export const metadata: Metadata = {
     "GST billing software",
     "shop billing app",
   ],
-  authors: [{ name: SITE_NAME, url: CANONICAL_SITE_URL }],
+  authors: [{ name: SITE_NAME }],
   creator: SITE_NAME,
   publisher: SITE_NAME,
   category: "Business Software",
@@ -56,21 +50,6 @@ export const metadata: Metadata = {
     capable: true,
     title: SITE_NAME,
     statusBarStyle: "default",
-  },
-  openGraph: {
-    title: DEFAULT_TITLE,
-    description: DEFAULT_DESCRIPTION,
-    url: CANONICAL_SITE_URL,
-    siteName: SITE_NAME,
-    type: "website",
-    locale: "en_IN",
-    images: [DEFAULT_OG_IMAGE],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: DEFAULT_TITLE,
-    description: DEFAULT_DESCRIPTION,
-    images: [DEFAULT_TWITTER_IMAGE],
   },
   robots: {
     index: true,
